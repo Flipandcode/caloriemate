@@ -22,7 +22,10 @@ export function WaterTracker({ consumed_ml, target_ml, date, onUpdate }: WaterTr
     setLoading(true);
     try {
       const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
       const { error } = await supabase.from("water_logs").insert({
+        user_id:   user.id,
         amount_ml,
         logged_at: new Date().toISOString(),
       });
