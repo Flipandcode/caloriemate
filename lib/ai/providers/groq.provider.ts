@@ -66,12 +66,9 @@ export class GroqProvider implements AiProvider {
       messages,
       max_tokens: request.maxTokens ?? 2048,
       temperature: request.temperature ?? 0.3,
-      // Disable Qwen3 thinking mode — avoids <think> tags wrapping the output
-      // which break JSON parsing. Groq passes extra_body through to the model.
-      ...({ extra_body: { thinking: { type: "disabled" } } } as object),
-      ...(request.jsonMode
-        ? { response_format: { type: "json_object" as const } }
-        : {}),
+      // Note: do NOT use response_format json_object with Qwen3 on Groq —
+      // the model wraps output in <think> tags which breaks JSON mode.
+      // We handle JSON extraction in extractJson() instead.
     });
 
     const latencyMs = Date.now() - start;
