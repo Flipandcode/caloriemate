@@ -8,6 +8,55 @@ import { calculateNutrition } from "@/lib/nutrition/calculator";
 import type { MealWithItems, MealType } from "@/types/database";
 import type { CreateMealData, UpdateMealData } from "@/lib/validations/meals";
 
+/**
+ * Look up a food item by name from the database.
+ * Tries exact match first, then case-insensitive partial match.
+ * Returns null if nothing close enough is found.
+ */
+async function lookupFoodByName(
+  supabase: SupabaseClient,
+  name: string,
+) {
+  const cleaned = name.trim().toLowerCase();
+
+  // 1. Exact name match (case-insensitive)
+  const { data: exact } = await supabase
+    .from("food_items")
+    .select("*")
+    .ilike("name", cleaned)
+    .eq("is_public", true)
+    .limit(1)
+    .maybeSingle();
+
+  if (exact) return exact;
+
+  // 2. Name contains the search term
+  const { data: partial } = await supabase
+    .from("food_items")
+    .select("*")
+    .ilike("name", `%${cleaned}%`)
+    .eq("is_public", true)
+    .limit(1)
+    .maybeSingle();
+
+  if (partial) return partial;
+
+  // 3. Try matching individual words (handles "paneer bhurji" → "Paneer bhurji")
+  const words = cleaned.split(" ").filter((w) => w.length > 3);
+  for (const word of words) {
+    const { data: wordMatch } = await supabase
+      .from("food_items")
+      .select("*")
+      .ilike("name", `%${word}%`)
+      .eq("is_public", true)
+      .limit(1)
+      .maybeSingle();
+    if (wordMatch) return wordMatch;
+  }
+
+  return null;
+}
+
 // ─── Create ───────────────────────────────────────────────────────────────────
 
 export async function createMeal(
@@ -36,16 +85,18 @@ export async function createMeal(
     let foodRow = null;
 
     if (item.food_item_id) {
+      // Explicit food_item_id — look up directly
       const { data: food } = await supabase
         .from("food_items")
         .select("*")
         .eq("id", item.food_item_id)
         .single();
       foodRow = food;
+    } else {
+      // No ID (AI analysis result) — look up by name from the database
+      foodRow = await lookupFoodByName(supabase, item.food_name);
     }
 
-    // If we have a food item from DB, use its values; otherwise use AI-estimated zeros
-    // (actual values will come from food search — this is the fallback for manual entry)
     const nutrition = foodRow
       ? calculateNutrition(foodRow, item.quantity_g)
       : { calories_kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, saturated_fat_g: 0, sodium_mg: 0 };
@@ -53,7 +104,7 @@ export async function createMeal(
     itemInserts.push({
       meal_id:           meal.id,
       user_id:           userId,
-      food_item_id:      item.food_item_id ?? null,
+      food_item_id:      foodRow?.id ?? null,
       food_name:         item.food_name,
       quantity_g:        item.quantity_g,
       preparation_notes: item.preparation_notes ?? null,
@@ -156,6 +207,7 @@ export async function addMealItem(
   if (!meal) throw new Error("Meal not found");
 
   let nutrition = { calories_kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, saturated_fat_g: 0, sodium_mg: 0 };
+  let resolvedFoodId = item.food_item_id ?? null;
 
   if (item.food_item_id) {
     const { data: food } = await supabase
@@ -164,12 +216,19 @@ export async function addMealItem(
       .eq("id", item.food_item_id)
       .single();
     if (food) nutrition = calculateNutrition(food, item.quantity_g);
+  } else {
+    // Try to find nutrition by name
+    const food = await lookupFoodByName(supabase, item.food_name);
+    if (food) {
+      nutrition = calculateNutrition(food, item.quantity_g);
+      resolvedFoodId = food.id;
+    }
   }
 
   const { error } = await supabase.from("meal_items").insert({
     meal_id:           mealId,
     user_id:           userId,
-    food_item_id:      item.food_item_id ?? null,
+    food_item_id:      resolvedFoodId,
     food_name:         item.food_name,
     quantity_g:        item.quantity_g,
     preparation_notes: item.preparation_notes ?? null,
