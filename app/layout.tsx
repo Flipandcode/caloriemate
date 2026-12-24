@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
@@ -9,8 +9,38 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  title: "Next.js and Supabase Starter Kit",
-  description: "The fastest way to build apps with Next.js and Supabase",
+  title: {
+    default: "CalorieMate — Eat Smart. Track Better.",
+    template: "%s | CalorieMate",
+  },
+  description:
+    "AI-powered nutrition and calorie tracking. Identify food from photos, track macros, and reach your fitness goals with personalized insights.",
+  keywords: [
+    "calorie tracker",
+    "nutrition app",
+    "AI food recognition",
+    "macro tracking",
+    "fitness goals",
+    "Indian food calories",
+    "diet tracker",
+  ],
+  authors: [{ name: "CalorieMate" }],
+  openGraph: {
+    type: "website",
+    siteName: "CalorieMate",
+    title: "CalorieMate — Eat Smart. Track Better.",
+    description:
+      "AI-powered nutrition and calorie tracking. Identify food from photos, track macros, and reach your fitness goals.",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#166534" },
+    { media: "(prefers-color-scheme: dark)", color: "#16a34a" },
+  ],
 };
 
 const geistSans = Geist({
@@ -26,7 +56,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${geistSans.className} antialiased`}>
+      <body className={`${geistSans.variable} font-sans antialiased`}>
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
