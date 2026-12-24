@@ -44,7 +44,7 @@ export class GroqProvider implements AiProvider {
     this.textModel =
       options?.textModel ??
       process.env.GROQ_TEXT_MODEL ??
-      "llama-3.3-70b-versatile";
+      "qwen/qwen3.8-27b";
 
     this.client = new OpenAI({
       baseURL: GROQ_BASE_URL,
