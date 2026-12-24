@@ -166,8 +166,8 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "image", imageBase64: base64, mimeType: imageFile.type as AllowedMimeType, mealType }),
       });
-      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings } | null; error: { message: string } | null };
-      if (!res.ok || json.error) throw new Error(json.error?.message ?? "Analysis failed");
+      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings } | null; error: { message: string; detail?: string } | null };
+      if (!res.ok || json.error) throw new Error(json.error?.detail ?? json.error?.message ?? "Analysis failed");
       setAnalysis(json.data!.analysis);
       setPortionWarnings(json.data!.portionWarnings);
       setScreen("review");
@@ -185,8 +185,8 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "text", description: description.trim() }),
       });
-      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings } | null; error: { message: string } | null };
-      if (!res.ok || json.error) throw new Error(json.error?.message ?? "Analysis failed");
+      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings } | null; error: { message: string; detail?: string } | null };
+      if (!res.ok || json.error) throw new Error(json.error?.detail ?? json.error?.message ?? "Analysis failed");
       setAnalysis(json.data!.analysis);
       setPortionWarnings(json.data!.portionWarnings);
       setScreen("review");

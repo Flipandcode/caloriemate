@@ -170,20 +170,19 @@ export async function POST(
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Analysis failed";
-    console.error("[POST /api/food/analyze]", message);
+    console.error("[POST /api/food/analyze] Full error:", message);
 
-    // Don't expose internal errors to the client
     const isValidationError = message.includes("Validation failed");
+    const isConfigError     = message.includes("API key") || message.includes("not configured");
+    const isModelError      = message.includes("not found") || message.includes("deprecated");
+
+    let userMessage = "Food analysis failed. Please try again.";
+    if (isValidationError) userMessage = "The AI returned an unexpected response. Please try again.";
+    if (isConfigError)     userMessage = "AI service is not configured correctly.";
+    if (isModelError)      userMessage = "AI model unavailable. Please try again shortly.";
+
     return NextResponse.json(
-      {
-        data: null,
-        error: {
-          message: isValidationError
-            ? "The AI returned an unexpected response. Please try again."
-            : "Food analysis failed. Please try again.",
-          code: "AI_ERROR",
-        },
-      },
+      { data: null, error: { message: userMessage, code: "AI_ERROR", detail: message } },
       { status: 502 },
     );
   }

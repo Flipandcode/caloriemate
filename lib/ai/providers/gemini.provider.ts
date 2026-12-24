@@ -79,8 +79,8 @@ export class GeminiProvider implements AiProvider {
     }
 
     this.client      = new GoogleGenerativeAI(apiKey);
-    this.textModel   = options?.textModel   ?? process.env.GEMINI_TEXT_MODEL   ?? "gemini-2.0-flash";
-    this.visionModel = options?.visionModel ?? process.env.GEMINI_VISION_MODEL ?? "gemini-2.0-flash";
+    this.textModel   = options?.textModel   ?? process.env.GEMINI_TEXT_MODEL   ?? "gemini-1.5-flash";
+    this.visionModel = options?.visionModel ?? process.env.GEMINI_VISION_MODEL ?? "gemini-1.5-flash";
   }
 
   async generateText(request: TextGenerationRequest): Promise<GenerationResponse> {
