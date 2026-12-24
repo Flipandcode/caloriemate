@@ -5,6 +5,7 @@
 
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { calculateNutrition } from "@/lib/nutrition/calculator";
+import { estimateNutritionWithAi } from "@/lib/nutrition/ai-estimator";
 import type { MealWithItems, MealType } from "@/types/database";
 import type { CreateMealData, UpdateMealData } from "@/lib/validations/meals";
 
@@ -99,7 +100,11 @@ export async function createMeal(
 
     const nutrition = foodRow
       ? calculateNutrition(foodRow, item.quantity_g)
-      : { calories_kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, saturated_fat_g: 0, sodium_mg: 0 };
+      : await estimateNutritionWithAi({
+          food_name:         item.food_name,
+          quantity_g:        item.quantity_g,
+          preparation_notes: item.preparation_notes,
+        }) ?? { calories_kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, saturated_fat_g: 0, sodium_mg: 0 };
 
     itemInserts.push({
       meal_id:           meal.id,
@@ -222,6 +227,13 @@ export async function addMealItem(
     if (food) {
       nutrition = calculateNutrition(food, item.quantity_g);
       resolvedFoodId = food.id;
+    } else {
+      // DB miss — ask AI for an estimate
+      const aiEstimate = await estimateNutritionWithAi({
+        food_name:  item.food_name,
+        quantity_g: item.quantity_g,
+      });
+      if (aiEstimate) nutrition = aiEstimate;
     }
   }
 
