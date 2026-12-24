@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createMealSchema } from "@/lib/validations/meals";
-import { createMeal, getMealsByDate } from "@/lib/services/meals";
+import { createMeal, getMealsByDate, addMealItem, getMealById } from "@/lib/services/meals";
 import type { ApiResponse } from "@/types/api";
 import type { MealWithItems } from "@/types/database";
 
@@ -48,10 +48,32 @@ export async function POST(request: Request): Promise<NextResponse<ApiResponse<M
   }
 
   try {
+    // Check if a meal of this type already exists for this date
+    // If so, add items to it instead of creating a duplicate meal
+    const { data: existingMeal } = await supabase
+      .from("meals")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("meal_type", parsed.data.meal_type)
+      .eq("meal_date", parsed.data.meal_date)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingMeal) {
+      // Add all items to the existing meal
+      for (const item of parsed.data.items) {
+        await addMealItem(supabase, userId, existingMeal.id, item);
+      }
+      const meal = await getMealById(supabase, userId, existingMeal.id);
+      return NextResponse.json({ data: meal!, error: null });
+    }
+
+    // No existing meal — create a new one
     const meal = await createMeal(supabase, userId, parsed.data);
     return NextResponse.json({ data: meal, error: null }, { status: 201 });
   } catch (err: unknown) {
     console.error("[POST /api/meals]", err);
-    return NextResponse.json({ data: null, error: { message: "Failed to create meal" } }, { status: 500 });
+    return NextResponse.json({ data: null, error: { message: String(err) } }, { status: 500 });
   }
 }

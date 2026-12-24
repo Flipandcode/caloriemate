@@ -47,6 +47,22 @@ export function DashboardView({ initialData, initialDate }: DashboardViewProps) 
 
   const { targets, meals, totals } = data;
 
+  // Merge multiple meals of the same type (shouldn't happen after API fix, but safe)
+  const mergedMeals = MEAL_TYPES.map((mealType) => {
+    const ofType = meals.filter((m) => m.meal_type === mealType);
+    if (ofType.length <= 1) return ofType[0];
+    // Merge items from all meals of this type into the first one
+    return {
+      ...ofType[0]!,
+      items: ofType.flatMap((m) => m.items ?? []),
+      total_calories_kcal: ofType.reduce((s, m) => s + Number(m.total_calories_kcal), 0),
+      total_protein_g:     ofType.reduce((s, m) => s + Number(m.total_protein_g), 0),
+      total_carbs_g:       ofType.reduce((s, m) => s + Number(m.total_carbs_g), 0),
+      total_fat_g:         ofType.reduce((s, m) => s + Number(m.total_fat_g), 0),
+      total_fiber_g:       ofType.reduce((s, m) => s + Number(m.total_fiber_g), 0),
+    };
+  });
+
   // Calorie stats
   const caloriesConsumed  = Math.round(totals.calories_kcal);
   const caloriesTarget    = Math.round(Number(targets.calories_kcal));
@@ -131,7 +147,7 @@ export function DashboardView({ initialData, initialDate }: DashboardViewProps) 
             <MealSection
               key={mealType}
               mealType={mealType}
-              meal={meals.find((m) => m.meal_type === mealType)}
+              meal={mergedMeals.find((m) => m?.meal_type === mealType)}
               onAddFood={handleAddFood}
             />
           ))}
