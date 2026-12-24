@@ -82,6 +82,43 @@ export interface FoodAnalysisResult {
   latencyMs: number;
 }
 
+/**
+ * Normalize model output to our schema shape.
+ * Different models use different field names — this maps them all to our
+ * canonical schema so the Zod validation always works.
+ */
+function normalizeModelOutput(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null) return raw;
+
+  const obj = raw as Record<string, unknown>;
+
+  // Normalize items array — could be food_items, foods, meal_items, etc.
+  const rawItems =
+    (obj.items ?? obj.food_items ?? obj.foods ?? obj.meal_items ?? []) as unknown[];
+
+  const items = rawItems.map((item) => {
+    if (typeof item !== "object" || item === null) return item;
+    const i = item as Record<string, unknown>;
+    return {
+      food_name:                i.food_name ?? i.name ?? i.food ?? i.item ?? "",
+      estimated_weight_grams:   Number(i.estimated_weight_grams ?? i.weight_grams ?? i.weight ?? i.grams ?? 100),
+      quantity:                 Number(i.quantity ?? i.qty ?? i.amount ?? 1),
+      unit:                     String(i.unit ?? i.serving_unit ?? "serving"),
+      confidence:               Number(i.confidence ?? i.confidence_score ?? 0.7),
+      preparation_method:       (i.preparation_method ?? i.cooking_method ?? i.preparation ?? i.notes ?? null) as string | null,
+      ingredients_note:         (i.ingredients_note ?? i.ingredients ?? null) as string | null,
+      is_homemade:              (i.is_homemade ?? null) as boolean | null,
+    };
+  });
+
+  return {
+    meal_name:               String(obj.meal_name ?? obj.name ?? obj.meal ?? "Meal"),
+    items,
+    analysis_notes:          (obj.analysis_notes ?? obj.notes ?? obj.note ?? null) as string | null,
+    missing_info_questions:  (obj.missing_info_questions ?? obj.questions ?? obj.clarifications ?? []) as string[],
+  };
+}
+
 export class FoodRecognitionService {
   constructor(private readonly provider: AiProvider) {}
 
@@ -163,14 +200,16 @@ export class FoodRecognitionService {
       );
     }
 
-    const validation = foodAnalysisResponseSchema.safeParse(parsed);
+    // Normalize — different models use different field names
+    const normalized = normalizeModelOutput(parsed);
+
+    const validation = foodAnalysisResponseSchema.safeParse(normalized);
     if (!validation.success) {
       const issues = validation.error.issues
         .slice(0, 3)
         .map((i) => `${i.path.join(".")}: ${i.message}`)
         .join("; ");
-      // Log the actual parsed object so we can see what the model returned
-      console.error("[FoodRecognitionService] Schema validation failed. Parsed object:", JSON.stringify(parsed).slice(0, 500));
+      console.error("[FoodRecognitionService] Schema validation failed. Parsed object:", JSON.stringify(normalized).slice(0, 500));
       throw new Error(`Validation failed — model output did not match schema: ${issues}`);
     }
 
