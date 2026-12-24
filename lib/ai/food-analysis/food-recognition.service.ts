@@ -1,0 +1,171 @@
+/**
+ * Food recognition service — SERVER SIDE ONLY.
+ *
+ * Orchestrates AI food analysis:
+ *   1. Sends image or text to the AI provider
+ *   2. Validates the structured JSON response with Zod
+ *   3. Retries on transient failures (up to MAX_RETRIES)
+ *   4. Returns typed, validated food analysis results
+ *
+ * This service does NOT calculate nutrition values — it only identifies food
+ * and estimates quantities. Nutrition lookup happens in the nutrition service.
+ */
+
+import type { AiProvider } from "@/lib/ai/ai-provider.interface";
+import {
+  foodAnalysisResponseSchema,
+  type FoodAnalysisResponse,
+} from "@/lib/ai/schemas/food-analysis.schema";
+import {
+  FOOD_ANALYSIS_SYSTEM_PROMPT,
+  FOOD_ANALYSIS_TEXT_SYSTEM_PROMPT,
+  buildImageAnalysisPrompt,
+  buildTextAnalysisPrompt,
+} from "@/lib/ai/prompts/food-analysis.prompt";
+
+const MAX_RETRIES = 2;
+const RETRY_DELAY_MS = 1000;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Extract and parse a JSON object from a model response string. */
+function extractJson(raw: string): unknown {
+  // Strip markdown code fences if the model wrapped the JSON
+  const stripped = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+
+  try {
+    return JSON.parse(stripped);
+  } catch {
+    // Try extracting the first {...} block
+    const match = stripped.match(/\{[\s\S]*\}/);
+    if (match) {
+      return JSON.parse(match[0]);
+    }
+    throw new Error("Model response did not contain valid JSON");
+  }
+}
+
+export interface FoodAnalysisInput {
+  type: "image";
+  imageBase64: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+  mealType?: string;
+  userNotes?: string;
+}
+
+export interface TextAnalysisInput {
+  type: "text";
+  description: string;
+}
+
+export type AnalysisInput = FoodAnalysisInput | TextAnalysisInput;
+
+export interface FoodAnalysisResult {
+  analysis: FoodAnalysisResponse;
+  modelUsed: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  latencyMs: number;
+}
+
+export class FoodRecognitionService {
+  constructor(private readonly provider: AiProvider) {}
+
+  async analyze(input: AnalysisInput): Promise<FoodAnalysisResult> {
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      if (attempt > 0) {
+        await delay(RETRY_DELAY_MS * attempt);
+      }
+
+      try {
+        const result = await this.attemptAnalysis(input);
+        return result;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+
+        // Don't retry validation errors — the model gave bad output
+        if (lastError.message.includes("Validation failed")) {
+          throw lastError;
+        }
+
+        console.warn(
+          `[FoodRecognitionService] Attempt ${attempt + 1} failed:`,
+          lastError.message,
+        );
+      }
+    }
+
+    throw lastError ?? new Error("Food analysis failed after retries");
+  }
+
+  private async attemptAnalysis(input: AnalysisInput): Promise<FoodAnalysisResult> {
+    let response;
+
+    if (input.type === "image") {
+      response = await this.provider.analyzeImage({
+        systemPrompt: FOOD_ANALYSIS_SYSTEM_PROMPT,
+        userMessage: {
+          role: "user",
+          content: [
+            {
+              type: "image",
+              data: input.imageBase64,
+              mimeType: input.mimeType,
+            },
+            {
+              type: "text",
+              text: buildImageAnalysisPrompt({
+                mealType: input.mealType,
+                userNotes: input.userNotes,
+              }),
+            },
+          ],
+        },
+        maxTokens: 2048,
+        temperature: 0.1,
+        jsonMode: true,
+      });
+    } else {
+      response = await this.provider.generateText({
+        messages: [
+          { role: "system", content: FOOD_ANALYSIS_TEXT_SYSTEM_PROMPT },
+          { role: "user", content: buildTextAnalysisPrompt(input.description) },
+        ],
+        maxTokens: 2048,
+        temperature: 0.1,
+        jsonMode: true,
+      });
+    }
+
+    // Parse and validate
+    let parsed: unknown;
+    try {
+      parsed = extractJson(response.content);
+    } catch (err) {
+      throw new Error(
+        `Model returned non-JSON response. Raw: ${response.content.slice(0, 200)}`,
+      );
+    }
+
+    const validation = foodAnalysisResponseSchema.safeParse(parsed);
+    if (!validation.success) {
+      const issues = validation.error.issues
+        .slice(0, 3)
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ");
+      throw new Error(`Validation failed — model output did not match schema: ${issues}`);
+    }
+
+    return {
+      analysis: validation.data,
+      modelUsed: response.modelUsed,
+      inputTokens: response.inputTokens,
+      outputTokens: response.outputTokens,
+      latencyMs: response.latencyMs,
+    };
+  }
+}
