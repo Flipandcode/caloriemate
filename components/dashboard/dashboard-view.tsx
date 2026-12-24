@@ -1,0 +1,164 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { CalorieRing } from "@/components/dashboard/calorie-ring";
+import { MacroBar } from "@/components/dashboard/macro-bar";
+import { MealSection } from "@/components/dashboard/meal-section";
+import { WaterTracker } from "@/components/dashboard/water-tracker";
+import { DateNavigator } from "@/components/dashboard/date-navigator";
+import { Camera, Keyboard } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { DashboardData } from "@/lib/services/dashboard";
+import type { MealType } from "@/types/database";
+
+const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
+
+interface DashboardViewProps {
+  initialData: DashboardData;
+  initialDate: string;
+}
+
+export function DashboardView({ initialData, initialDate }: DashboardViewProps) {
+  const [date, setDate]     = useState(initialDate);
+  const [data, setData]     = useState<DashboardData>(initialData);
+  const [loading, setLoading] = useState(false);
+  const [waterTotal, setWaterTotal] = useState(initialData.water_ml);
+
+  const fetchData = useCallback(async (d: string) => {
+    setLoading(true);
+    try {
+      const res  = await fetch(`/api/dashboard?date=${d}`);
+      const json = await res.json() as { data: DashboardData | null; error: unknown };
+      if (json.data) {
+        setData(json.data);
+        setWaterTotal(json.data.water_ml);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const handleDateChange = (newDate: string) => {
+    setDate(newDate);
+    fetchData(newDate);
+  };
+
+  const handleAddFood = (mealType: MealType) => {
+    // Placeholder — food logging UI implemented in Milestone 5
+    console.log("Add food to", mealType, "on", date);
+  };
+
+  const { targets, meals, totals } = data;
+
+  // Calorie stats
+  const caloriesConsumed  = Math.round(totals.calories_kcal);
+  const caloriesTarget    = Math.round(Number(targets.calories_kcal));
+  const caloriesRemaining = Math.max(0, caloriesTarget - caloriesConsumed);
+
+  return (
+    <div className={`transition-opacity duration-200 ${loading ? "opacity-60" : "opacity-100"}`}>
+      {/* Page header */}
+      <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b px-4 py-3 md:px-6 flex items-center justify-between gap-4">
+        <DateNavigator date={date} onDateChange={handleDateChange} />
+
+        {/* Quick log buttons */}
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs">
+            <Keyboard className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Type food</span>
+          </Button>
+          <Button size="sm" className="gap-1.5 h-8 text-xs">
+            <Camera className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Photo</span>
+          </Button>
+        </div>
+      </div>
+
+      <div className="p-4 md:p-6 space-y-6 max-w-2xl mx-auto">
+
+        {/* ── Calorie summary card ─────────────────────────── */}
+        <div className="rounded-xl border bg-card p-6">
+          <div className="flex flex-col sm:flex-row items-center gap-6">
+            {/* Calorie ring */}
+            <CalorieRing consumed={caloriesConsumed} target={caloriesTarget} />
+
+            {/* Stats grid */}
+            <div className="flex-1 w-full space-y-4">
+              <div className="grid grid-cols-3 divide-x text-center">
+                {[
+                  { label: "Eaten",     value: caloriesConsumed,  unit: "kcal" },
+                  { label: "Goal",      value: caloriesTarget,    unit: "kcal" },
+                  { label: "Remaining", value: caloriesRemaining, unit: "kcal" },
+                ].map(({ label, value, unit }) => (
+                  <div key={label} className="px-3">
+                    <p className="text-lg font-bold">{value}</p>
+                    <p className="text-xs text-muted-foreground">{unit}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Macro bars */}
+              <div className="space-y-3">
+                <MacroBar
+                  label="Protein"
+                  consumed={totals.protein_g}
+                  target={Number(targets.protein_g)}
+                  color="bg-blue-500"
+                />
+                <MacroBar
+                  label="Carbs"
+                  consumed={totals.carbs_g}
+                  target={Number(targets.carbs_g)}
+                  color="bg-orange-500"
+                />
+                <MacroBar
+                  label="Fat"
+                  consumed={totals.fat_g}
+                  target={Number(targets.fat_g)}
+                  color="bg-purple-500"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Estimates disclaimer ─────────────────────────── */}
+        <p className="text-xs text-muted-foreground text-center -mt-2">
+          Calorie targets are estimates. Adjust them in your profile if needed.
+        </p>
+
+        {/* ── Meal sections ────────────────────────────────── */}
+        <div className="space-y-3">
+          {MEAL_TYPES.map((mealType) => (
+            <MealSection
+              key={mealType}
+              mealType={mealType}
+              meal={meals.find((m) => m.meal_type === mealType)}
+              onAddFood={handleAddFood}
+            />
+          ))}
+        </div>
+
+        {/* ── Water tracker ────────────────────────────────── */}
+        <WaterTracker
+          consumed_ml={waterTotal}
+          target_ml={Number(targets.water_ml)}
+          date={date}
+          onUpdate={setWaterTotal}
+        />
+
+        {/* ── Fiber progress ───────────────────────────────── */}
+        <div className="rounded-xl border bg-card p-4">
+          <MacroBar
+            label="Fiber"
+            consumed={totals.fiber_g}
+            target={Number(targets.fiber_g)}
+            color="bg-green-500"
+          />
+        </div>
+
+      </div>
+    </div>
+  );
+}
