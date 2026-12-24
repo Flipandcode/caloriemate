@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { CalorieRing } from "@/components/dashboard/calorie-ring";
 import { MacroBar } from "@/components/dashboard/macro-bar";
 import { MealSection } from "@/components/dashboard/meal-section";
 import { WaterTracker } from "@/components/dashboard/water-tracker";
 import { DateNavigator } from "@/components/dashboard/date-navigator";
+import { FoodLogModal } from "@/components/food/food-log-modal";
 import { Camera, Keyboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { DashboardData } from "@/lib/services/dashboard";
@@ -19,34 +20,30 @@ interface DashboardViewProps {
 }
 
 export function DashboardView({ initialData, initialDate }: DashboardViewProps) {
-  const [date, setDate]     = useState(initialDate);
-  const [data, setData]     = useState<DashboardData>(initialData);
-  const [loading, setLoading] = useState(false);
+  const [date, setDate]         = useState(initialDate);
+  const [data, setData]         = useState<DashboardData>(initialData);
+  const [loading, setLoading]   = useState(false);
   const [waterTotal, setWaterTotal] = useState(initialData.water_ml);
+  const [modalOpen, setModalOpen]   = useState(false);
+  const [activeMealType, setActiveMealType] = useState<MealType>("breakfast");
 
   const fetchData = useCallback(async (d: string) => {
     setLoading(true);
     try {
       const res  = await fetch(`/api/dashboard?date=${d}`);
       const json = await res.json() as { data: DashboardData | null; error: unknown };
-      if (json.data) {
-        setData(json.data);
-        setWaterTotal(json.data.water_ml);
-      }
-    } finally {
-      setLoading(false);
-    }
+      if (json.data) { setData(json.data); setWaterTotal(json.data.water_ml); }
+    } finally { setLoading(false); }
   }, []);
 
-  const handleDateChange = (newDate: string) => {
-    setDate(newDate);
-    fetchData(newDate);
-  };
+  const handleDateChange = (newDate: string) => { setDate(newDate); fetchData(newDate); };
 
   const handleAddFood = (mealType: MealType) => {
-    // Placeholder — food logging UI implemented in Milestone 5
-    console.log("Add food to", mealType, "on", date);
+    setActiveMealType(mealType);
+    setModalOpen(true);
   };
+
+  const handleLogged = () => fetchData(date);
 
   const { targets, meals, totals } = data;
 
@@ -63,11 +60,11 @@ export function DashboardView({ initialData, initialDate }: DashboardViewProps) 
 
         {/* Quick log buttons */}
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs">
+          <Button size="sm" variant="outline" className="gap-1.5 h-8 text-xs" onClick={() => { setActiveMealType("snack"); setModalOpen(true); }}>
             <Keyboard className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Type food</span>
           </Button>
-          <Button size="sm" className="gap-1.5 h-8 text-xs">
+          <Button size="sm" className="gap-1.5 h-8 text-xs" onClick={() => { setActiveMealType("snack"); setModalOpen(true); }}>
             <Camera className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Photo</span>
           </Button>
@@ -150,15 +147,18 @@ export function DashboardView({ initialData, initialDate }: DashboardViewProps) 
 
         {/* ── Fiber progress ───────────────────────────────── */}
         <div className="rounded-xl border bg-card p-4">
-          <MacroBar
-            label="Fiber"
-            consumed={totals.fiber_g}
-            target={Number(targets.fiber_g)}
-            color="bg-green-500"
-          />
+          <MacroBar label="Fiber" consumed={totals.fiber_g} target={Number(targets.fiber_g)} color="bg-green-500" />
         </div>
 
       </div>
+
+      <FoodLogModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        mealType={activeMealType}
+        date={date}
+        onLogged={handleLogged}
+      />
     </div>
   );
 }
