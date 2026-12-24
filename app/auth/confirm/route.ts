@@ -7,24 +7,33 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const token_hash = searchParams.get("token_hash");
   const type = searchParams.get("type") as EmailOtpType | null;
-  const next = searchParams.get("next") ?? "/";
+  // `next` is set by Supabase email flows; our Google OAuth sets `next` directly
+  const next = searchParams.get("next") ?? searchParams.get("redirect_to") ?? "/dashboard";
 
   if (token_hash && type) {
     const supabase = await createClient();
+    const { error } = await supabase.auth.verifyOtp({ type, token_hash });
 
-    const { error } = await supabase.auth.verifyOtp({
-      type,
-      token_hash,
-    });
-    if (!error) {
-      // redirect user to specified redirect URL or root of app
-      redirect(next);
-    } else {
-      // redirect the user to an error page with some instructions
-      redirect(`/auth/error?error=${error?.message}`);
+    if (error) {
+      redirect(`/auth/error?error=${encodeURIComponent(error.message)}`);
     }
+
+    // Check whether the user has completed onboarding
+    const { data: claims } = await supabase.auth.getClaims();
+    if (claims?.claims) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("onboarding_completed")
+        .eq("id", claims.claims.sub)
+        .single();
+
+      if (!profile?.onboarding_completed) {
+        redirect("/onboarding");
+      }
+    }
+
+    redirect(next);
   }
 
-  // redirect the user to an error page with some instructions
-  redirect(`/auth/error?error=No token hash or type`);
+  redirect(`/auth/error?error=${encodeURIComponent("Invalid or expired confirmation link")}`);
 }
