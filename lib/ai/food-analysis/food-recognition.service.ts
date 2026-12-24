@@ -32,18 +32,30 @@ function delay(ms: number): Promise<void> {
 
 /** Extract and parse a JSON object from a model response string. */
 function extractJson(raw: string): unknown {
-  // Strip markdown code fences if the model wrapped the JSON
-  const stripped = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+  // 1. Strip <think>...</think> blocks (Qwen3 thinking mode)
+  let cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 
+  // 2. Strip markdown code fences
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+
+  // 3. Try direct parse first
   try {
-    return JSON.parse(stripped);
+    return JSON.parse(cleaned);
   } catch {
-    // Try extracting the first {...} block
-    const match = stripped.match(/\{[\s\S]*\}/);
-    if (match) {
-      return JSON.parse(match[0]);
+    // 4. Extract the last {...} block (model may add commentary before/after)
+    const matches = [...cleaned.matchAll(/\{[\s\S]*?\}/g)];
+    // Try from largest to smallest match
+    const blocks = matches.map(m => m[0]).sort((a, b) => b.length - a.length);
+    for (const block of blocks) {
+      try { return JSON.parse(block); } catch { continue; }
     }
-    throw new Error("Model response did not contain valid JSON");
+    // 5. Greedy match — everything from first { to last }
+    const start = cleaned.indexOf("{");
+    const end   = cleaned.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      try { return JSON.parse(cleaned.slice(start, end + 1)); } catch { /* fall through */ }
+    }
+    throw new Error(`Model response did not contain valid JSON. Raw (first 300 chars): ${raw.slice(0, 300)}`);
   }
 }
 

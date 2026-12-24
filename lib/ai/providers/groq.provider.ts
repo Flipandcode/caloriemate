@@ -66,7 +66,9 @@ export class GroqProvider implements AiProvider {
       messages,
       max_tokens: request.maxTokens ?? 2048,
       temperature: request.temperature ?? 0.3,
-      // Groq supports JSON mode
+      // Disable Qwen3 thinking mode — avoids <think> tags wrapping the output
+      // which break JSON parsing. Groq passes extra_body through to the model.
+      ...({ extra_body: { thinking: { type: "disabled" } } } as object),
       ...(request.jsonMode
         ? { response_format: { type: "json_object" as const } }
         : {}),
