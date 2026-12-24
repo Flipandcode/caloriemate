@@ -100,11 +100,11 @@ function normalizeModelOutput(raw: unknown): unknown {
     if (typeof item !== "object" || item === null) return item;
     const i = item as Record<string, unknown>;
     return {
-      food_name:                i.food_name ?? i.name ?? i.food ?? i.item ?? "",
-      estimated_weight_grams:   Number(i.estimated_weight_grams ?? i.weight_grams ?? i.weight ?? i.grams ?? 100),
-      quantity:                 Number(i.quantity ?? i.qty ?? i.amount ?? 1),
+      food_name:                String(i.food_name ?? i.name ?? i.food ?? i.item ?? ""),
+      estimated_weight_grams:   Math.max(1, Number(i.estimated_weight_grams ?? i.weight_grams ?? i.weight ?? i.grams ?? 100) || 100),
+      quantity:                 Math.max(1, Number(i.quantity ?? i.qty ?? i.amount ?? 1) || 1),
       unit:                     String(i.unit ?? i.serving_unit ?? "serving"),
-      confidence:               Number(i.confidence ?? i.confidence_score ?? 0.7),
+      confidence:               Math.min(1, Math.max(0, Number(i.confidence ?? i.confidence_score ?? 0.7) || 0.7)),
       preparation_method:       (i.preparation_method ?? i.cooking_method ?? i.preparation ?? i.notes ?? null) as string | null,
       ingredients_note:         (i.ingredients_note ?? i.ingredients ?? null) as string | null,
       is_homemade:              (i.is_homemade ?? null) as boolean | null,
