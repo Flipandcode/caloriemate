@@ -169,6 +169,8 @@ export class FoodRecognitionService {
         .slice(0, 3)
         .map((i) => `${i.path.join(".")}: ${i.message}`)
         .join("; ");
+      // Log the actual parsed object so we can see what the model returned
+      console.error("[FoodRecognitionService] Schema validation failed. Parsed object:", JSON.stringify(parsed).slice(0, 500));
       throw new Error(`Validation failed — model output did not match schema: ${issues}`);
     }
 
