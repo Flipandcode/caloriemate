@@ -44,7 +44,7 @@ export class GroqProvider implements AiProvider {
     this.textModel =
       options?.textModel ??
       process.env.GROQ_TEXT_MODEL ??
-      "qwen/qwen3.8-27b";
+      "openai/gpt-oss-120b";
 
     this.client = new OpenAI({
       baseURL: GROQ_BASE_URL,
@@ -66,9 +66,10 @@ export class GroqProvider implements AiProvider {
       messages,
       max_tokens: request.maxTokens ?? 2048,
       temperature: request.temperature ?? 0.3,
-      // Note: do NOT use response_format json_object with Qwen3 on Groq —
-      // the model wraps output in <think> tags which breaks JSON mode.
-      // We handle JSON extraction in extractJson() instead.
+      // Use JSON mode for structured requests (safe on gpt-oss-120b, skipped for Qwen3)
+      ...(request.jsonMode && !this.textModel.includes("qwen")
+        ? { response_format: { type: "json_object" as const } }
+        : {}),
     });
 
     const latencyMs = Date.now() - start;
