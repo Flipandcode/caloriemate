@@ -105,8 +105,16 @@ function normalizeModelOutput(raw: unknown): unknown {
       quantity:                 Math.max(1, Number(i.quantity ?? i.qty ?? i.amount ?? 1) || 1),
       unit:                     String(i.unit ?? i.serving_unit ?? "serving"),
       confidence:               Math.min(1, Math.max(0, Number(i.confidence ?? i.confidence_score ?? 0.7) || 0.7)),
-      preparation_method:       (i.preparation_method ?? i.cooking_method ?? i.preparation ?? i.notes ?? null) as string | null,
-      ingredients_note:         (i.ingredients_note ?? i.ingredients ?? null) as string | null,
+      preparation_method:       (() => {
+        const v = i.preparation_method ?? i.cooking_method ?? i.preparation ?? i.notes ?? null;
+        if (Array.isArray(v)) return v.join(", ");
+        return v as string | null;
+      })(),
+      ingredients_note:         (() => {
+        const v = i.ingredients_note ?? i.ingredients ?? null;
+        if (Array.isArray(v)) return v.join(", ");
+        return v as string | null;
+      })(),
       is_homemade:              (i.is_homemade ?? null) as boolean | null,
     };
   });
@@ -115,7 +123,10 @@ function normalizeModelOutput(raw: unknown): unknown {
     meal_name:               String(obj.meal_name ?? obj.name ?? obj.meal ?? "Meal"),
     items,
     analysis_notes:          (obj.analysis_notes ?? obj.notes ?? obj.note ?? null) as string | null,
-    missing_info_questions:  (obj.missing_info_questions ?? obj.questions ?? obj.clarifications ?? []) as string[],
+    missing_info_questions:  (() => {
+      const v = obj.missing_info_questions ?? obj.questions ?? obj.clarifications ?? [];
+      return Array.isArray(v) ? v.map(String) : [];
+    })(),
   };
 }
 
