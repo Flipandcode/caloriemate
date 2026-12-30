@@ -155,7 +155,7 @@ export async function POST(
             : null,
         processing_ms: result.latencyMs,
       })
-      .then(({ error }) => {
+      .then(({ error }: { error: { message: string } | null }) => {
         if (error) console.error("[analyze] Failed to log analysis:", error.message);
       });
 

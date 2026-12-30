@@ -114,7 +114,7 @@ export async function POST(
   // Aggregate today's consumption
   const meals = mealsResult.data ?? [];
   const todayConsumed = meals.reduce(
-    (acc, meal) => ({
+    (acc: { calories_kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number }, meal: { total_calories_kcal: unknown; total_protein_g: unknown; total_carbs_g: unknown; total_fat_g: unknown; total_fiber_g: unknown }) => ({
       calories_kcal: acc.calories_kcal + Number(meal.total_calories_kcal),
       protein_g:     acc.protein_g     + Number(meal.total_protein_g),
       carbs_g:       acc.carbs_g       + Number(meal.total_carbs_g),

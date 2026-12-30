@@ -1,0 +1,13 @@
+node_modules/
+.expo/
+dist/
+ios/
+android/
+.env
+.env.local
+expo-env.d.ts
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+google-service-account*.json

@@ -1,0 +1,43 @@
+import type { ExpoConfig } from "expo/config";
+
+// Change these before the first store build: they are permanent once published.
+const BUNDLE_ID = "com.caloriemate.app";
+const apple = process.env.EXPO_PUBLIC_ENABLE_APPLE_SIGN_IN === "true";
+
+const config: ExpoConfig = {
+  name: "CalorieMate",
+  slug: "caloriemate",
+  version: "1.0.0",
+  scheme: "caloriemate",
+  orientation: "portrait",
+  userInterfaceStyle: "automatic",
+  icon: "./assets/icon.png",
+  ios: {
+    bundleIdentifier: BUNDLE_ID,
+    supportsTablet: false,
+    usesAppleSignIn: apple,
+    infoPlist: { ITSAppUsesNonExemptEncryption: false },
+  },
+  android: {
+    package: BUNDLE_ID,
+    adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", backgroundColor: "#15803d" },
+  },
+  plugins: [
+    "expo-router",
+    "expo-secure-store",
+    "expo-web-browser",
+    ["expo-splash-screen", { image: "./assets/adaptive-icon.png", backgroundColor: "#15803d", imageWidth: 200 }],
+    [
+      "expo-image-picker",
+      {
+        cameraPermission: "CalorieMate uses the camera to photograph your food for analysis.",
+        photosPermission: "CalorieMate reads the photo you choose so it can analyse your food.",
+        microphonePermission: false,
+      },
+    ],
+    ...(apple ? ["expo-apple-authentication"] : []),
+  ],
+  experiments: { typedRoutes: false },
+};
+
+export default config;
