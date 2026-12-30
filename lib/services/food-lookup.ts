@@ -15,6 +15,7 @@ import { type SupabaseClient } from "@supabase/supabase-js";
 import type { FoodItem } from "@/types/database";
 import { calculateNutrition, type MealItemNutrition } from "@/lib/nutrition/calculator";
 import { estimateNutritionWithAi } from "@/lib/nutrition/ai-estimator";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // ─── USDA FoodData Central ────────────────────────────────────────────────────
 
@@ -57,12 +58,12 @@ async function fetchFromUSDA(
   }
 
   try {
-    // Check cache first — avoid re-fetching the same food repeatedly
+    // Check cache first — exact alias match avoids returning a wrong cached row
     const { data: cached } = await supabase
       .from("food_items")
       .select("*")
-      .eq("source", "usda")
-      .ilike("name", `%${query}%`)
+      .eq("is_public", true)
+      .contains("name_aliases", [query.toLowerCase()])
       .limit(1)
       .maybeSingle();
 
@@ -138,43 +139,55 @@ async function fetchFromUSDA(
       created_by:  null,
     };
 
-    // Cache in DB — check existing first, then insert
-    // Can't use upsert without a unique constraint on source_id
-    const { data: existing } = await supabase
-      .from("food_items")
-      .select("id")
-      .eq("source", "usda")
-      .eq("source_id", String(best.fdcId))
-      .maybeSingle();
-
-    if (existing?.id) {
-      // Already cached — return full row
-      const { data: full } = await supabase
-        .from("food_items").select("*").eq("id", existing.id).single();
-      return (full as FoodItem) ?? null;
+    // Cache in DB — check existing first, then insert.
+    // Public USDA rows cannot be inserted through the user session (RLS only
+    // allows private user-created foods), so cache writes use the service-role
+    // admin client. Server-side only.
+    let admin: SupabaseClient | null = null;
+    try {
+      admin = createAdminClient();
+    } catch {
+      admin = null; // service key missing — skip caching, still return nutrition
     }
 
-    const { data: saved, error } = await supabase
-      .from("food_items")
-      .insert({ ...row, name_aliases: [query.toLowerCase()] })
-      .select()
-      .single();
+    if (admin) {
+      const { data: existing } = await admin
+        .from("food_items")
+        .select("id")
+        .eq("source", "usda")
+        .eq("source_id", String(best.fdcId))
+        .maybeSingle();
 
-    if (error) {
-      console.warn(`[food-lookup] Failed to cache USDA result for "${query}":`, error.message);
-      // Return the row WITHOUT a fake ID — caller will treat food_item_id as null
-      // but nutrition values are still correct
-      return {
-        ...row,
-        id: "",           // empty string signals "not persisted"
-        name_aliases: [],
-        created_at: "",
-        updated_at: "",
-      } as unknown as FoodItem;
+      if (existing?.id) {
+        const { data: full } = await admin
+          .from("food_items").select("*").eq("id", existing.id).single();
+        return (full as FoodItem) ?? null;
+      }
+
+      const { data: saved, error } = await admin
+        .from("food_items")
+        .insert({ ...row, name_aliases: [query.toLowerCase()] })
+        .select()
+        .single();
+
+      if (error) {
+        console.warn(`[food-lookup] Failed to cache USDA result for "${query}":`, error.message);
+      } else {
+        console.log(`[food-lookup] USDA live: "${query}" → "${best.description}" (${calories} kcal/100g)`);
+        return saved as FoodItem;
+      }
     }
 
-    console.log(`[food-lookup] USDA live: "${query}" → "${best.description}" (${calories} kcal/100g)`);
-    return saved as FoodItem;
+    // Not cached (admin unavailable or insert failed) — return the row with no
+    // persisted ID. Nutrition values are still correct; the caller stores
+    // food_item_id as null.
+    return {
+      ...row,
+      id: "",
+      name_aliases: [],
+      created_at: "",
+      updated_at: "",
+    } as unknown as FoodItem;
 
   } catch (err) {
     console.warn(`[food-lookup] USDA fetch failed for "${query}":`, err);
