@@ -8,7 +8,7 @@ export const loginSchema = z.object({ email, password: z.string().min(1, "Passwo
 export const emailSchema = z.object({ email });
 const match = [
   (d: { password: string; confirm_password: string }) => d.password === d.confirm_password,
-  { message: "Passwords do not match", path: ["confirm_password"] },
+  { message: "Passwords do not match", path: ["confirm_password"] as string[] },
 ] as const;
 export const signUpSchema = z.object({ email, password, confirm_password: z.string() }).refine(...match);
 export const newPasswordSchema = z.object({ password, confirm_password: z.string() }).refine(...match);
