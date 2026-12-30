@@ -79,8 +79,8 @@ export class GeminiProvider implements AiProvider {
     }
 
     this.client      = new GoogleGenerativeAI(apiKey);
-    this.textModel   = options?.textModel   ?? process.env.GEMINI_TEXT_MODEL   ?? "gemini-1.5-flash";
-    this.visionModel = options?.visionModel ?? process.env.GEMINI_VISION_MODEL ?? "gemini-1.5-flash";
+    this.textModel   = options?.textModel   ?? process.env.GEMINI_TEXT_MODEL   ?? "gemini-2.5-flash";
+    this.visionModel = options?.visionModel ?? process.env.GEMINI_VISION_MODEL ?? "gemini-2.5-flash";
   }
 
   async generateText(request: TextGenerationRequest): Promise<GenerationResponse> {
@@ -139,7 +139,8 @@ export class GeminiProvider implements AiProvider {
       generationConfig: {
         maxOutputTokens: request.maxTokens ?? 4096,
         temperature:     request.temperature ?? 0.1,
-        ...(request.jsonMode ? { responseMimeType: "application/json" } : {}),
+        // Do NOT set responseMimeType for vision requests — it conflicts with
+        // inline image data on some Gemini versions. extractJson handles parsing.
       },
     });
 

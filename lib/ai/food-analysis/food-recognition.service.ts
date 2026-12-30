@@ -101,7 +101,11 @@ function normalizeModelOutput(raw: unknown): unknown {
     const i = item as Record<string, unknown>;
     return {
       food_name:                String(i.food_name ?? i.name ?? i.food ?? i.item ?? ""),
-      estimated_weight_grams:   Math.max(1, Number(i.estimated_weight_grams ?? i.weight_grams ?? i.weight ?? i.grams ?? 100) || 100),
+      // Trust the model's weight — only fall back to 100 if truly missing/zero
+      estimated_weight_grams:   (() => {
+        const v = Number(i.estimated_weight_grams ?? i.weight_grams ?? i.weight ?? i.grams ?? 0);
+        return v > 0 ? v : 100;
+      })(),
       quantity:                 Math.max(1, Number(i.quantity ?? i.qty ?? i.amount ?? 1) || 1),
       unit:                     String(i.unit ?? i.serving_unit ?? "serving"),
       confidence:               Math.min(1, Math.max(0, Number(i.confidence ?? i.confidence_score ?? 0.7) || 0.7)),

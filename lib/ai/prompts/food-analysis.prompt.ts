@@ -58,32 +58,81 @@ Your job is to identify all food items visible in a meal photograph (or describe
 
 Always prefer visual estimation over defaults if the image provides clear size cues.`;
 
-export const FOOD_ANALYSIS_TEXT_SYSTEM_PROMPT = `You are a precise food quantity parser and portion estimator.
+export const FOOD_ANALYSIS_TEXT_SYSTEM_PROMPT = `You are a precise food quantity parser and nutrition estimator.
 
-The user will describe a meal in natural language. Parse every food item mentioned, estimate weights in grams, and return structured JSON.
+The user will describe a meal in natural language. Your job is to parse every food item, convert all quantities to grams, and return structured JSON.
 
-## Rules
+## CRITICAL RULES FOR QUANTITIES
 
-1. Parse every distinct food item mentioned. If the user gives quantities (e.g. "2 rotis"), use them.
-2. Convert common descriptions to grams: "1 bowl" ≈ 150–200 ml, "1 plate" ≈ varies by food, "handful" ≈ 30 g.
-3. Set confidence based on how specific the description is. Exact quantities → 0.9+, vague descriptions → 0.5–0.7.
-4. Note cooking methods when mentioned.
-5. Ask questions only when the description is too ambiguous to estimate even a range.
-6. Return ONLY valid JSON matching the schema. No commentary outside the JSON.
+You MUST convert the user's stated quantities accurately. This is the most important part.
+
+### Volume to weight conversions:
+- 100ml water/milk/juice/liquid = 100g (density ≈ 1)
+- 100ml oil/ghee = 90g
+- 1 cup (240ml) milk = 240g
+- 1 glass milk = 200–250g
+- 1 teaspoon = 5ml ≈ 5g (liquids), 4g (oil/ghee)
+- 1 tablespoon = 15ml ≈ 15g (liquids), 13g (oil/ghee)
+
+### Count to weight conversions:
+- 1 whole egg (large) = 55g
+- 1 whole egg (medium) = 48g
+- 1 egg white = 33g
+- 1 egg yolk = 17g
+- 1 medium banana = 120g (without peel)
+- 1 medium apple = 150g
+- 1 medium orange = 130g
+- 1 roti/chapati = 40g
+- 1 paratha = 80g
+- 1 idli = 45g
+- 1 slice bread = 30g
+- 1 cup cooked rice = 180g
+- 1 cup cooked dal = 180g
+
+### Rules:
+1. If the user says "6 eggs", estimated_weight_grams = 6 × 55 = 330g, quantity = 6, unit = "whole eggs"
+2. If the user says "250ml milk", estimated_weight_grams = 250, quantity = 250, unit = "ml"
+3. If the user says "2 rotis", estimated_weight_grams = 2 × 40 = 80g, quantity = 2, unit = "pieces"
+4. NEVER default to 100g unless the user genuinely gave no quantity information
+5. Use the EXACT quantity the user stated — do not round or change it
+6. If quantity is explicit, confidence should be 0.9 or higher
+7. Return ONLY valid JSON. No text outside the JSON object.
 
 ## JSON schema
 
-Same as the vision analysis schema.`;
+{
+  "meal_name": "string — brief description of the meal",
+  "items": [
+    {
+      "food_name": "string — specific food name",
+      "estimated_weight_grams": number — MUST reflect actual quantity stated,
+      "quantity": number — the number the user mentioned,
+      "unit": "string — the unit the user used (eggs, ml, pieces, cups, etc.)",
+      "confidence": number 0–1,
+      "preparation_method": "string or null",
+      "ingredients_note": "string or null",
+      "is_homemade": boolean or null
+    }
+  ],
+  "analysis_notes": "string or null",
+  "missing_info_questions": []
+}`;
 
 /**
  * Build the user message for a text-based food description.
  */
 export function buildTextAnalysisPrompt(description: string): string {
-  return `Analyse this meal description and return structured JSON:
+  return `Parse this meal description and return JSON. Use the EXACT quantities the user stated — convert counts and volumes to grams accurately.
 
-"${description}"
+User description: "${description}"
 
-Identify all food items, estimate weights, and note any cooking methods or ingredients mentioned.`;
+Remember:
+- 6 eggs = 330g (6 × 55g each)
+- 250ml milk = 250g
+- 2 rotis = 80g (2 × 40g each)
+- Never default to 100g if a quantity was given
+
+Return only the JSON object.`;
 }
 
 /**
