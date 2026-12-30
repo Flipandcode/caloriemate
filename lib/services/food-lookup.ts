@@ -72,6 +72,11 @@ async function fetchFromUSDA(
     }
 
     // Live USDA fetch
+    // For single-word foods that are likely fruits/vegetables, append "raw" to get
+    // the whole food result rather than a processed product
+    const words = query.trim().split(/\s+/);
+    const searchQuery = words.length === 1 ? `${query} raw` : query;
+
     const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
     url.searchParams.set("api_key", apiKey);
 
@@ -80,7 +85,7 @@ async function fetchFromUSDA(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        query,
+        query: searchQuery,
         pageSize: 5,
         // Prefer Foundation and SR Legacy — most accurate per-100g values
         dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"],
@@ -95,11 +100,12 @@ async function fetchFromUSDA(
     const json = await res.json() as { foods?: UsdaFood[] };
     if (!json.foods?.length) return null;
 
-    // Pick best match — prefer exact name match, else first result
+    // Pick best match — prefer results whose name starts with the query word
+    const queryLower = query.toLowerCase();
     const best =
-      json.foods.find((f) =>
-        f.description.toLowerCase() === query.toLowerCase(),
-      ) ?? json.foods[0]!;
+      json.foods.find((f) => f.description.toLowerCase().startsWith(queryLower)) ??
+      json.foods.find((f) => f.description.toLowerCase().includes(queryLower)) ??
+      json.foods[0]!;
 
     const n = best.foodNutrients;
     const calories = nutrient(n, USDA_NUTRIENTS.ENERGY);
