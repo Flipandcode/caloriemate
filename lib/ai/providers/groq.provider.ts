@@ -66,6 +66,8 @@ export class GroqProvider implements AiProvider {
       messages,
       max_tokens: request.maxTokens ?? 2048,
       temperature: request.temperature ?? 0.3,
+      // Keep gpt-oss reasoning short so it does not use up max_tokens
+      ...(this.textModel.includes("gpt-oss") ? { reasoning_effort: "low" as const } : {}),
       // Use JSON mode for structured requests (safe on gpt-oss-120b, skipped for Qwen3)
       ...(request.jsonMode && !this.textModel.includes("qwen")
         ? { response_format: { type: "json_object" as const } }

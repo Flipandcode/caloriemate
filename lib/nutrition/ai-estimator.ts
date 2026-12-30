@@ -140,7 +140,7 @@ export async function estimateNutritionWithAi(
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user",   content: userPrompt },
       ],
-      maxTokens:   256,
+      maxTokens:   1024, // reasoning models spend part of this before the JSON
       temperature: 0.0,
       jsonMode:    true,
     });

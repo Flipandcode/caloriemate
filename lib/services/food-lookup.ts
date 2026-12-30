@@ -73,15 +73,22 @@ async function fetchFromUSDA(
 
     // Live USDA fetch
     const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
-    url.searchParams.set("query", query);
     url.searchParams.set("api_key", apiKey);
-    url.searchParams.set("pageSize", "5");
-    // Prefer Foundation and SR Legacy — most accurate per-100g values
-    url.searchParams.set("dataType", "Foundation,SR Legacy,Survey (FNDDS)");
 
-    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(8000) });
+    // POST with a JSON array: avoids encoding "Survey (FNDDS)" in the query string
+    const res = await fetch(url.toString(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query,
+        pageSize: 5,
+        // Prefer Foundation and SR Legacy — most accurate per-100g values
+        dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"],
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
     if (!res.ok) {
-      console.warn(`[food-lookup] USDA API error ${res.status} for "${query}"`);
+      console.warn(`[food-lookup] USDA API error ${res.status} for "${query}":`, (await res.text()).slice(0, 300));
       return null;
     }
 
