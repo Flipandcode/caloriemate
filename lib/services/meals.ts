@@ -102,6 +102,7 @@ export async function createMeal(
 
     if (foodRow) {
       nutrition = calculateNutrition(foodRow, item.quantity_g);
+      console.log(`[meals] DB match "${item.food_name}" → "${foodRow.name}" at ${item.quantity_g}g = ${nutrition.calories_kcal}kcal`);
     } else {
       const aiEst = await estimateNutritionWithAi({
         food_name:         item.food_name,
