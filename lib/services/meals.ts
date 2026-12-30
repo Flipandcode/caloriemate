@@ -11,8 +11,9 @@ import type { CreateMealData, UpdateMealData } from "@/lib/validations/meals";
 
 /**
  * Look up a food item by name from the database.
- * Tries exact match first, then case-insensitive partial match.
- * Returns null if nothing close enough is found.
+ * Tries exact match first, then progressively looser matching.
+ * Short food names (≤6 chars) only match exact or starts-with — never substring
+ * — to prevent "milk" matching "Buttermilk".
  */
 async function lookupFoodByName(
   supabase: SupabaseClient,
@@ -31,19 +32,38 @@ async function lookupFoodByName(
 
   if (exact) return exact;
 
-  // 2. Name contains the search term
-  const { data: partial } = await supabase
+  // 2. DB name starts with the search term  (e.g. "milk" → "Milk (whole, cow)")
+  const { data: startsWith } = await supabase
     .from("food_items")
     .select("*")
-    .ilike("name", `%${cleaned}%`)
+    .ilike("name", `${cleaned}%`)
     .eq("is_public", true)
     .limit(1)
     .maybeSingle();
 
-  if (partial) return partial;
+  if (startsWith) return startsWith;
 
-  // 3. Try matching individual words (handles "paneer bhurji" → "Paneer bhurji")
-  const words = cleaned.split(" ").filter((w) => w.length > 3);
+  // 3. Search term contains DB name  (e.g. "paneer bhurji masala" → "Paneer bhurji")
+  //    Only for longer names (>6 chars) to avoid "milk" → "Buttermilk"
+  if (cleaned.length > 6) {
+    const { data: partial } = await supabase
+      .from("food_items")
+      .select("*")
+      .ilike("name", `%${cleaned}%`)
+      .eq("is_public", true)
+      .limit(1)
+      .maybeSingle();
+
+    if (partial) return partial;
+  }
+
+  // 4. Word-by-word match — only use words longer than 4 chars
+  //    Skip very generic words that cause false matches
+  const SKIP_WORDS = new Set(["with", "and", "the", "milk", "rice", "dal", "curry"]);
+  const words = cleaned
+    .split(" ")
+    .filter((w) => w.length > 4 && !SKIP_WORDS.has(w));
+
   for (const word of words) {
     const { data: wordMatch } = await supabase
       .from("food_items")
@@ -102,7 +122,6 @@ export async function createMeal(
 
     if (foodRow) {
       nutrition = calculateNutrition(foodRow, item.quantity_g);
-      console.log(`[meals] DB match "${item.food_name}" → "${foodRow.name}" at ${item.quantity_g}g = ${nutrition.calories_kcal}kcal`);
     } else {
       const aiEst = await estimateNutritionWithAi({
         food_name:         item.food_name,
