@@ -117,6 +117,22 @@ export interface MealItem {
   food_name: string;             // snapshot — food name at time of logging
   quantity_g: number;
   preparation_notes: string | null;
+  // Which lookup tier produced the stored nutrition values.
+  // 'usda' | 'database' | 'ai_estimated' | 'zero' | 'unknown' (legacy rows).
+  nutrition_source: string;
+  // Origin of preparation_notes: 'image' (model-authored), 'text' (user
+  // description), 'user' (manually edited), null (search-selected, no notes).
+  // Re-add/edit flows MUST forward this so image-inferred ingredient
+  // quantities are never re-applied as user-confirmed addons.
+  analysis_input_type: string | null;
+  // Ingredients field from the review screen, kept separate from
+  // preparation_notes so web and mobile submit identical shapes.
+  ingredient_notes: string | null;
+  // Analysis log row that produced this item — server-side provenance binding.
+  analysis_log_id: string | null;
+  // Idempotency key of the submission that inserted this item; unique per user
+  // so retried submissions cannot duplicate logged items.
+  submission_key: string | null;
   // Calculated nutrition for this item (quantity_g / 100 × per_100g values)
   calories_kcal: number;
   protein_g: number;
@@ -198,6 +214,7 @@ export interface NutritionAnalysisLog {
   prompt_text: string | null;
   ai_model: string;
   ai_response_raw: Record<string, unknown>;
+  input_type: "image" | "text";
   items_identified: number;
   confidence_avg: number | null;
   tokens_used: number | null;

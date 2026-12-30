@@ -22,6 +22,7 @@ import {
   buildImageAnalysisPrompt,
   buildTextAnalysisPrompt,
 } from "@/lib/ai/prompts/food-analysis.prompt";
+import { getTypicalWeight } from "@/lib/ai/food-analysis/portion-estimation.service";
 
 const MAX_RETRIES = 2;
 const RETRY_DELAY_MS = 1000;
@@ -101,10 +102,13 @@ function normalizeModelOutput(raw: unknown): unknown {
     const i = item as Record<string, unknown>;
     return {
       food_name:                String(i.food_name ?? i.name ?? i.food ?? i.item ?? ""),
-      // Trust the model's weight — only fall back to 100 if truly missing/zero
+      // Use the model's weight when present. When missing or zero, use the
+      // typical serving weight for the food rather than a flat 100 g default.
       estimated_weight_grams:   (() => {
         const v = Number(i.estimated_weight_grams ?? i.weight_grams ?? i.weight ?? i.grams ?? 0);
-        return v > 0 ? v : 100;
+        if (v > 0) return v;
+        const name = String(i.food_name ?? i.name ?? i.food ?? i.item ?? "");
+        return getTypicalWeight(name);
       })(),
       quantity:                 Math.max(1, Number(i.quantity ?? i.qty ?? i.amount ?? 1) || 1),
       unit:                     String(i.unit ?? i.serving_unit ?? "serving"),

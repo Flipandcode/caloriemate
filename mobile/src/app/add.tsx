@@ -18,10 +18,11 @@ interface Draft {
   prep: string;
   ingredients: string;
   confidence: number;
-  warning?: { note: string; suggestedWeightGrams: number };
+  inputType: "image" | "text";
+  warning?: { note: string; suggestedWeightGrams: number; weightIsEstimatedDefault: boolean };
 }
 
-const toDrafts = ({ analysis, portionWarnings }: Analysis): Draft[] =>
+const toDrafts = ({ analysis, portionWarnings }: Analysis, inputType: "image" | "text"): Draft[] =>
   analysis.items.map((item, i) => ({
     key: String(i),
     name: item.food_name,
@@ -29,6 +30,7 @@ const toDrafts = ({ analysis, portionWarnings }: Analysis): Draft[] =>
     prep: item.preparation_method ?? "",
     ingredients: item.ingredients_note ?? "",
     confidence: item.confidence,
+    inputType,
     warning: portionWarnings.find((w) => w.food_name.toLowerCase() === item.food_name.toLowerCase()),
   }));
 
@@ -58,6 +60,7 @@ export default function AddFood() {
   const [photo, setPhoto] = useState<{ uri: string; base64: string } | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [result, setResult] = useState<Analysis["analysis"] | null>(null);
+  const [analysisId, setAnalysisId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim()), 350);
@@ -84,11 +87,12 @@ export default function AddFood() {
       },
     );
 
-  const run = (body: Record<string, unknown>) =>
+  const run = (body: Record<string, unknown>, inputType: "image" | "text") =>
     analyze.mutate(body, {
       onSuccess: (data) => {
         setResult(data.analysis);
-        setDrafts(toDrafts(data));
+        setAnalysisId(data.analysisId);
+        setDrafts(toDrafts(data, inputType));
       },
     });
 
@@ -160,8 +164,12 @@ export default function AddFood() {
           onPress={() => save(drafts.map((d) => ({
             food_name: d.name.trim(),
             quantity_g: toNumber(d.grams)!,
-            preparation_notes: [d.prep, d.ingredients].map((s) => s.trim()).filter(Boolean).join("; ").slice(0, 500) || null,
-          })))} />
+            // Sent separately (payload parity with web); the server combines
+            // them for addon parsing under the bound provenance rules.
+            preparation_notes: d.prep.trim() || null,
+            ingredients_note: d.ingredients.trim() || null,
+            analysis_input_type: d.inputType,
+          })), `confirm-${analysisId ?? "manual"}-${meal}-${date}-${Date.now()}`.slice(0, 64), analysisId)} />
         <Button title="Discard" variant="ghost" onPress={() => { setDrafts(null); setResult(null); }} />
       </Screen>
     );
@@ -224,7 +232,7 @@ export default function AddFood() {
             <>
               <Image source={{ uri: photo.uri }} style={{ width: "100%", height: 260, borderRadius: 14 }} accessibilityLabel="Selected food photo" />
               <Button title="Analyse with AI" loading={analyze.isPending}
-                onPress={() => run({ type: "image", imageBase64: photo.base64, mimeType: "image/jpeg", mealType: meal })} />
+                onPress={() => run({ type: "image", imageBase64: photo.base64, mimeType: "image/jpeg", mealType: meal }, "image")} />
             </>
           ) : null}
           <T muted size={12}>Your photo is sent to CalorieMate's server and its AI provider for analysis.</T>
@@ -235,7 +243,7 @@ export default function AddFood() {
         <>
           <Field multiline value={description} onChangeText={setDescription} maxLength={1000} placeholder="e.g. 2 rotis, 1 bowl dal, 150g paneer bhurji" />
           <Button title="Analyse with AI" loading={analyze.isPending} disabled={description.trim().length < 3}
-            onPress={() => run({ type: "text", description: description.trim() })} />
+            onPress={() => run({ type: "text", description: description.trim() }, "text")} />
         </>
       ) : null}
 

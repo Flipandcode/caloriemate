@@ -45,7 +45,7 @@ export default function Diary() {
               <Row>
                 <Grow>
                   <T>{item.food_name}</T>
-                  <T muted size={12}>{Math.round(Number(item.quantity_g))} g · {Math.round(Number(item.calories_kcal))} kcal{item.preparation_notes ? ` · ${item.preparation_notes}` : ""}</T>
+                  <T muted size={12}>{Math.round(Number(item.quantity_g))} g · {Math.round(Number(item.calories_kcal))} kcal{item.preparation_notes ? ` · ${item.preparation_notes}` : ""}{item.nutrition_source === "ai_estimated" ? " · AI estimate" : item.nutrition_source === "zero" ? " · no nutrition data" : ""}</T>
                 </Grow>
                 <IconButton label={`Edit ${item.food_name}`} onPress={() => setEditing({ item, grams: String(Math.round(Number(item.quantity_g))) })}><Pencil size={18} color={c.muted} /></IconButton>
                 <IconButton label={`Delete ${item.food_name}`} onPress={() => confirm(`Delete ${item.food_name}?`, () => change.mutate({ item }))}><Trash2 size={18} color={c.muted} /></IconButton>

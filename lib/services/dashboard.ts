@@ -40,7 +40,8 @@ export async function getDashboardData(
         created_at, updated_at,
         items:meal_items (
           id, meal_id, user_id, food_item_id, food_name, quantity_g,
-          preparation_notes, calories_kcal, protein_g, carbs_g, fat_g,
+          preparation_notes, nutrition_source, analysis_input_type,
+          calories_kcal, protein_g, carbs_g, fat_g,
           fiber_g, sugar_g, saturated_fat_g, sodium_mg, created_at, updated_at
         )
       `)

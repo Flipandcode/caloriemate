@@ -12,7 +12,7 @@
  *
  * Required env vars:
  *   GROQ_API_KEY       — from console.groq.com
- *   GROQ_TEXT_MODEL    — defaults to llama-3.3-70b-versatile
+ *   GROQ_TEXT_MODEL    — defaults to openai/gpt-oss-120b
  */
 
 import OpenAI from "openai";

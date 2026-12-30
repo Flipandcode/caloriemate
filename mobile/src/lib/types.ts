@@ -45,6 +45,12 @@ export interface MealItem {
   food_name: string;
   quantity_g: number;
   preparation_notes: string | null;
+  /** Which tier produced the stored values: usda | database | ai_estimated | zero | unknown. */
+  nutrition_source: string;
+  /** Origin of preparation_notes: image | text | user | null. Forward on re-add/edit. */
+  analysis_input_type: string | null;
+  /** Review-screen ingredients field, separate from preparation_notes (H3). */
+  ingredient_notes: string | null;
   calories_kcal: number;
   protein_g: number;
   carbs_g: number;
@@ -82,6 +88,10 @@ export interface NewItem {
   food_name: string;
   quantity_g: number;
   preparation_notes?: string | null;
+  /** Review-screen ingredients field, sent separately (payload parity with web). */
+  ingredients_note?: string | null;
+  /** "image" suppresses model-inferred ingredient-quantity addon calories on the server. */
+  analysis_input_type?: "image" | "text" | "user";
 }
 export interface DetectedItem {
   food_name: string;
@@ -91,13 +101,21 @@ export interface DetectedItem {
   ingredients_note: string | null;
 }
 export interface Analysis {
+  analysisId?: string;
+  inputType?: "image" | "text";
   analysis: {
     meal_name: string;
     items: DetectedItem[];
     analysis_notes: string | null;
     missing_info_questions: string[];
   };
-  portionWarnings: { food_name: string; note: string; suggestedWeightGrams: number }[];
+  portionWarnings: {
+    food_name: string;
+    note: string;
+    suggestedWeightGrams: number;
+    /** True when the displayed weight is a typical-serving default, not a model measurement. */
+    weightIsEstimatedDefault: boolean;
+  }[];
 }
 export interface Progress {
   weightLogs: { logged_at: string; weight_kg: number }[];

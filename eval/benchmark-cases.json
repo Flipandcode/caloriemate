@@ -1,0 +1,614 @@
+{
+  "_meta": {
+    "version": "1.0.0",
+    "description": "CalorieMate nutrition accuracy benchmark dataset",
+    "created": "2025-07-01",
+    "notes": [
+      "All reference values are per-serving, not per 100g.",
+      "Calories, protein, carbs and fat are in kcal / grams.",
+      "reference_quality values: 'measured' (lab/USDA FDC), 'recipe_calculated' (ingredient weights × verified per-100g), 'estimated' (reasonable range, excluded from MAE).",
+      "Cases with reference_quality='estimated' are included for recognition testing only — their nutrition values are excluded from accuracy metrics.",
+      "image_path is a relative path to a test image under eval/images/ — populate when test images are added.",
+      "pipeline_tier controls which evaluation layers run: 'unit' (no AI), 'integration' (requires live AI + network)."
+    ],
+    "sources": {
+      "USDA_FDC": "USDA FoodData Central Foundation Foods and SR Legacy — https://fdc.nal.usda.gov/",
+      "IFCT_2017": "Indian Food Composition Tables 2017, National Institute of Nutrition (NIN), India",
+      "recipe_calculated": "Ingredient weights multiplied by verified per-100g values from USDA FDC or IFCT 2017"
+    }
+  },
+  "cases": [
+    {
+      "id": "TC-001",
+      "category": "indian_breads",
+      "subcategory": "roti",
+      "pipeline_tier": "unit",
+      "description": "Two plain wheat rotis",
+      "input": {
+        "type": "text",
+        "description": "2 rotis"
+      },
+      "components": [
+        { "food_name": "roti", "quantity": 2, "unit": "pieces", "weight_g": 80 }
+      ],
+      "reference": {
+        "serving_weight_g": 80,
+        "calories_kcal": 237.6,
+        "protein_g": 7.6,
+        "carbs_g": 48.3,
+        "fat_g": 1.6,
+        "source": "IFCT_2017",
+        "reference_quality": "measured",
+        "notes": "IFCT 2017: wheat roti 297 kcal/100g × 80g"
+      }
+    },
+    {
+      "id": "TC-002",
+      "category": "indian_breads",
+      "subcategory": "roti_with_ghee",
+      "pipeline_tier": "unit",
+      "description": "One plain roti with 1 tsp ghee",
+      "input": {
+        "type": "text",
+        "description": "1 roti with 1 tsp ghee"
+      },
+      "components": [
+        { "food_name": "roti", "quantity": 1, "unit": "piece", "weight_g": 40 },
+        { "food_name": "ghee", "quantity": 1, "unit": "tsp", "weight_g": 4 }
+      ],
+      "reference": {
+        "serving_weight_g": 44,
+        "calories_kcal": 154.8,
+        "protein_g": 3.8,
+        "carbs_g": 24.2,
+        "fat_g": 4.8,
+        "source": "recipe_calculated",
+        "reference_quality": "recipe_calculated",
+        "notes": "Roti 40g × IFCT 2017 (297 kcal/100g) + ghee 4g × USDA FDC (900 kcal/100g)"
+      }
+    },
+    {
+      "id": "TC-003",
+      "category": "indian_breads",
+      "subcategory": "paratha",
+      "pipeline_tier": "unit",
+      "description": "One plain paratha",
+      "input": {
+        "type": "text",
+        "description": "1 paratha"
+      },
+      "components": [
+        { "food_name": "paratha", "quantity": 1, "unit": "piece", "weight_g": 90 }
+      ],
+      "reference": {
+        "serving_weight_g": 90,
+        "calories_kcal": 253,
+        "protein_g": 7.0,
+        "carbs_g": 42.3,
+        "fat_g": 7.2,
+        "source": "recipe_calculated",
+        "reference_quality": "recipe_calculated",
+        "notes": "Recipe-calc: wheat flour 70g (IFCT roti) + ghee 5g (USDA). Paratha includes ghee in preparation."
+      }
+    },
+    {
+      "id": "TC-004",
+      "category": "indian_meals",
+      "subcategory": "dal",
+      "pipeline_tier": "unit",
+      "description": "One bowl plain cooked dal (masoor/arhar)",
+      "input": {
+        "type": "text",
+        "description": "1 bowl dal"
+      },
+      "components": [
+        { "food_name": "dal", "quantity": 1, "unit": "bowl", "weight_g": 180 }
+      ],
+      "reference": {
+        "serving_weight_g": 180,
+        "calories_kcal": 208.8,
+        "protein_g": 13.5,
+        "carbs_g": 36.4,
+        "fat_g": 0.7,
+        "source": "IFCT_2017",
+        "reference_quality": "measured",
+        "notes": "IFCT 2017: cooked lentil 116 kcal/100g × 180g"
+      }
+    },
+    {
+      "id": "TC-005",
+      "category": "rice",
+      "subcategory": "steamed_rice",
+      "pipeline_tier": "unit",
+      "description": "One bowl steamed white rice",
+      "input": {
+        "type": "text",
+        "description": "1 bowl rice"
+      },
+      "components": [
+        { "food_name": "rice", "quantity": 1, "unit": "bowl", "weight_g": 180 }
+      ],
+      "reference": {
+        "serving_weight_g": 180,
+        "calories_kcal": 234.0,
+        "protein_g": 4.9,
+        "carbs_g": 50.8,
+        "fat_g": 0.5,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #168878 Rice white cooked: 130 kcal/100g × 180g"
+      }
+    },
+    {
+      "id": "TC-006",
+      "category": "south_indian",
+      "subcategory": "idli",
+      "pipeline_tier": "unit",
+      "description": "Two idlis",
+      "input": {
+        "type": "text",
+        "description": "2 idlis"
+      },
+      "components": [
+        { "food_name": "idli", "quantity": 2, "unit": "pieces", "weight_g": 90 }
+      ],
+      "reference": {
+        "serving_weight_g": 90,
+        "calories_kcal": 120.6,
+        "protein_g": 3.1,
+        "carbs_g": 26.1,
+        "fat_g": 0.1,
+        "source": "IFCT_2017",
+        "reference_quality": "measured",
+        "notes": "IFCT 2017: idli 134 kcal/100g × 90g (2 × 45g each)"
+      }
+    },
+    {
+      "id": "TC-007",
+      "category": "south_indian",
+      "subcategory": "sambar",
+      "pipeline_tier": "unit",
+      "description": "One bowl sambar",
+      "input": {
+        "type": "text",
+        "description": "1 bowl sambar"
+      },
+      "components": [
+        { "food_name": "sambar", "quantity": 1, "unit": "bowl", "weight_g": 150 }
+      ],
+      "reference": {
+        "serving_weight_g": 150,
+        "calories_kcal": 82.5,
+        "protein_g": 3.8,
+        "carbs_g": 14.3,
+        "fat_g": 1.8,
+        "source": "IFCT_2017",
+        "reference_quality": "measured",
+        "notes": "IFCT 2017: sambar 55 kcal/100g × 150g"
+      }
+    },
+    {
+      "id": "TC-008",
+      "category": "eggs",
+      "subcategory": "whole_egg",
+      "pipeline_tier": "unit",
+      "description": "One whole egg",
+      "input": {
+        "type": "text",
+        "description": "1 egg"
+      },
+      "components": [
+        { "food_name": "egg", "quantity": 1, "unit": "whole", "weight_g": 55 }
+      ],
+      "reference": {
+        "serving_weight_g": 55,
+        "calories_kcal": 85.3,
+        "protein_g": 6.9,
+        "carbs_g": 0.6,
+        "fat_g": 5.8,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #748967 Egg whole raw: 155 kcal/100g × 55g"
+      }
+    },
+    {
+      "id": "TC-009",
+      "category": "eggs",
+      "subcategory": "six_eggs",
+      "pipeline_tier": "unit",
+      "description": "Six whole eggs — tests quantity scaling",
+      "input": {
+        "type": "text",
+        "description": "6 eggs"
+      },
+      "components": [
+        { "food_name": "egg", "quantity": 6, "unit": "whole", "weight_g": 330 }
+      ],
+      "reference": {
+        "serving_weight_g": 330,
+        "calories_kcal": 511.5,
+        "protein_g": 41.6,
+        "carbs_g": 3.6,
+        "fat_g": 35.0,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #748967 × 330g (6 × 55g). Tests that text parser correctly converts count to weight."
+      }
+    },
+    {
+      "id": "TC-010",
+      "category": "beverages",
+      "subcategory": "milk",
+      "pipeline_tier": "unit",
+      "description": "One glass whole milk (250ml)",
+      "input": {
+        "type": "text",
+        "description": "250ml milk"
+      },
+      "components": [
+        { "food_name": "milk", "quantity": 250, "unit": "ml", "weight_g": 250 }
+      ],
+      "reference": {
+        "serving_weight_g": 250,
+        "calories_kcal": 152.5,
+        "protein_g": 8.0,
+        "carbs_g": 12.0,
+        "fat_g": 8.3,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #746782 Milk whole: 61 kcal/100g × 250g. ml treated as g for water-density liquids."
+      }
+    },
+    {
+      "id": "TC-011",
+      "category": "fruits",
+      "subcategory": "banana",
+      "pipeline_tier": "unit",
+      "description": "One medium banana",
+      "input": {
+        "type": "text",
+        "description": "1 banana"
+      },
+      "components": [
+        { "food_name": "banana", "quantity": 1, "unit": "medium", "weight_g": 120 }
+      ],
+      "reference": {
+        "serving_weight_g": 120,
+        "calories_kcal": 106.8,
+        "protein_g": 1.3,
+        "carbs_g": 27.6,
+        "fat_g": 0.4,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #173944 Banana raw: 89 kcal/100g × 120g (medium peeled weight)"
+      }
+    },
+    {
+      "id": "TC-012",
+      "category": "cereals",
+      "subcategory": "oats",
+      "pipeline_tier": "unit",
+      "description": "40g dry oats",
+      "input": {
+        "type": "text",
+        "description": "40g oats"
+      },
+      "components": [
+        { "food_name": "oats", "quantity": 40, "unit": "grams", "weight_g": 40 }
+      ],
+      "reference": {
+        "serving_weight_g": 40,
+        "calories_kcal": 151.6,
+        "protein_g": 5.3,
+        "carbs_g": 27.2,
+        "fat_g": 2.6,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #173904 Oats raw: 379 kcal/100g × 40g"
+      }
+    },
+    {
+      "id": "TC-013",
+      "category": "protein",
+      "subcategory": "chicken_breast",
+      "pipeline_tier": "unit",
+      "description": "150g grilled chicken breast",
+      "input": {
+        "type": "text",
+        "description": "150g chicken breast grilled"
+      },
+      "components": [
+        { "food_name": "chicken", "quantity": 150, "unit": "grams", "weight_g": 150 }
+      ],
+      "reference": {
+        "serving_weight_g": 150,
+        "calories_kcal": 247.5,
+        "protein_g": 46.5,
+        "carbs_g": 0.0,
+        "fat_g": 5.4,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #171477 Chicken breast roasted: 165 kcal/100g × 150g"
+      }
+    },
+    {
+      "id": "TC-014",
+      "category": "vegetables",
+      "subcategory": "potato_boiled",
+      "pipeline_tier": "unit",
+      "description": "200g boiled potato",
+      "input": {
+        "type": "text",
+        "description": "200g boiled potato"
+      },
+      "components": [
+        { "food_name": "potato", "quantity": 200, "unit": "grams", "weight_g": 200 }
+      ],
+      "reference": {
+        "serving_weight_g": 200,
+        "calories_kcal": 174.0,
+        "protein_g": 3.8,
+        "carbs_g": 40.2,
+        "fat_g": 0.2,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC #170093 Potato boiled: 87 kcal/100g × 200g"
+      }
+    },
+    {
+      "id": "TC-015",
+      "category": "mixed_plate",
+      "subcategory": "dal_rice_roti",
+      "pipeline_tier": "unit",
+      "description": "Typical north Indian thali: 2 rotis + 1 bowl dal + 1 bowl rice",
+      "input": {
+        "type": "text",
+        "description": "2 rotis, 1 bowl dal, 1 bowl rice"
+      },
+      "components": [
+        { "food_name": "roti", "quantity": 2, "unit": "pieces", "weight_g": 80 },
+        { "food_name": "dal",  "quantity": 1, "unit": "bowl",   "weight_g": 180 },
+        { "food_name": "rice", "quantity": 1, "unit": "bowl",   "weight_g": 180 }
+      ],
+      "reference": {
+        "serving_weight_g": 440,
+        "calories_kcal": 680.4,
+        "protein_g": 26.0,
+        "carbs_g": 135.5,
+        "fat_g": 2.8,
+        "source": "recipe_calculated",
+        "reference_quality": "recipe_calculated",
+        "notes": "Sum of TC-001 (237.6 kcal) + TC-004 (208.8 kcal) + TC-005 (234 kcal) = 680.4 kcal. Tests multi-component addition."
+      }
+    },
+    {
+      "id": "TC-016",
+      "category": "south_indian",
+      "subcategory": "idli_sambar",
+      "pipeline_tier": "unit",
+      "description": "Idli sambar — tests combination dish splitting",
+      "input": {
+        "type": "text",
+        "description": "2 idlis with sambar"
+      },
+      "components": [
+        { "food_name": "idli",   "quantity": 2, "unit": "pieces", "weight_g": 90 },
+        { "food_name": "sambar", "quantity": 1, "unit": "bowl",   "weight_g": 150 }
+      ],
+      "reference": {
+        "serving_weight_g": 240,
+        "calories_kcal": 203.1,
+        "protein_g": 6.9,
+        "carbs_g": 40.4,
+        "fat_g": 1.9,
+        "source": "recipe_calculated",
+        "reference_quality": "recipe_calculated",
+        "notes": "TC-006 (120.6 kcal) + TC-007 (82.5 kcal) = 203.1 kcal. Tests that 'idli sambar' is split into two items."
+      }
+    },
+    {
+      "id": "TC-017",
+      "category": "indian_meals",
+      "subcategory": "biryani",
+      "pipeline_tier": "integration",
+      "description": "Chicken biryani — single composite dish, not split",
+      "input": {
+        "type": "text",
+        "description": "1 plate chicken biryani"
+      },
+      "components": [
+        { "food_name": "chicken biryani", "quantity": 1, "unit": "plate", "weight_g": 320 }
+      ],
+      "reference": {
+        "serving_weight_g": 320,
+        "calories_kcal": null,
+        "protein_g": null,
+        "carbs_g": null,
+        "fat_g": null,
+        "source": "unavailable",
+        "reference_quality": "estimated",
+        "notes": "No single verified source for chicken biryani nutrition. Expected range: 450–600 kcal per plate depending on oil content. Included for recognition testing only."
+      }
+    },
+    {
+      "id": "TC-018",
+      "category": "indian_meals",
+      "subcategory": "dal_tadka",
+      "pipeline_tier": "integration",
+      "description": "Dal tadka — must not be recognised as plain dal",
+      "input": {
+        "type": "text",
+        "description": "1 bowl dal tadka"
+      },
+      "components": [
+        { "food_name": "dal tadka", "quantity": 1, "unit": "bowl", "weight_g": 180 }
+      ],
+      "reference": {
+        "serving_weight_g": 180,
+        "calories_kcal": null,
+        "protein_g": null,
+        "carbs_g": null,
+        "fat_g": null,
+        "source": "unavailable",
+        "reference_quality": "estimated",
+        "notes": "Dal tadka has ~20–30% more calories than plain dal due to tempering oil/ghee. Exact value varies by recipe. Recognition test: food_name must contain 'tadka', not normalise to 'dal'."
+      }
+    },
+    {
+      "id": "TC-019",
+      "category": "indian_meals",
+      "subcategory": "paneer_bhurji",
+      "pipeline_tier": "integration",
+      "description": "Paneer bhurji — must not be confused with paneer butter masala",
+      "input": {
+        "type": "text",
+        "description": "150g paneer bhurji"
+      },
+      "components": [
+        { "food_name": "paneer bhurji", "quantity": 150, "unit": "grams", "weight_g": 150 }
+      ],
+      "reference": {
+        "serving_weight_g": 150,
+        "calories_kcal": null,
+        "protein_g": null,
+        "carbs_g": null,
+        "fat_g": null,
+        "source": "unavailable",
+        "reference_quality": "estimated",
+        "notes": "No single verified source. Recognition test: food_name must be 'paneer bhurji', not 'paneer' or 'paneer butter masala'."
+      }
+    },
+    {
+      "id": "TC-020",
+      "category": "snacks",
+      "subcategory": "samosa",
+      "pipeline_tier": "integration",
+      "description": "Two samosas",
+      "input": {
+        "type": "text",
+        "description": "2 samosas"
+      },
+      "components": [
+        { "food_name": "samosa", "quantity": 2, "unit": "pieces", "weight_g": 160 }
+      ],
+      "reference": {
+        "serving_weight_g": 160,
+        "calories_kcal": null,
+        "protein_g": null,
+        "carbs_g": null,
+        "fat_g": null,
+        "source": "unavailable",
+        "reference_quality": "estimated",
+        "notes": "No single verified source. Expected: ~260–340 kcal for two samosas (130–170 kcal each). Included for portion bound testing only."
+      }
+    },
+    {
+      "id": "TC-021",
+      "category": "international",
+      "subcategory": "pasta",
+      "pipeline_tier": "unit",
+      "description": "200g cooked pasta",
+      "input": {
+        "type": "text",
+        "description": "200g pasta"
+      },
+      "components": [
+        { "food_name": "pasta", "quantity": 200, "unit": "grams", "weight_g": 200 }
+      ],
+      "reference": {
+        "serving_weight_g": 200,
+        "calories_kcal": 316.0,
+        "protein_g": 11.6,
+        "carbs_g": 62.0,
+        "fat_g": 1.8,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "USDA FDC pasta cooked: 158 kcal/100g × 200g"
+      }
+    },
+    {
+      "id": "TC-022",
+      "category": "condiments",
+      "subcategory": "ghee",
+      "pipeline_tier": "unit",
+      "description": "1 teaspoon ghee — tests condiment portion bounds",
+      "input": {
+        "type": "text",
+        "description": "1 tsp ghee"
+      },
+      "components": [
+        { "food_name": "ghee", "quantity": 1, "unit": "tsp", "weight_g": 4 }
+      ],
+      "reference": {
+        "serving_weight_g": 4,
+        "calories_kcal": 36.0,
+        "protein_g": 0.0,
+        "carbs_g": 0.0,
+        "fat_g": 4.0,
+        "source": "USDA_FDC",
+        "reference_quality": "measured",
+        "notes": "Ghee: 900 kcal/100g × 4g = 36 kcal. Tests that 1 tsp → 4g conversion is correct."
+      }
+    },
+    {
+      "id": "TC-023",
+      "category": "image_recognition",
+      "subcategory": "similar_dishes",
+      "pipeline_tier": "integration",
+      "description": "Visual discrimination: dal vs dal tadka (image test)",
+      "input": {
+        "type": "image",
+        "image_path": "eval/images/dal_tadka.jpg",
+        "meal_type": "lunch"
+      },
+      "components": [
+        { "food_name": "dal tadka", "quantity": 1, "unit": "bowl", "weight_g": 180 }
+      ],
+      "recognition_assertions": [
+        { "field": "items[0].food_name", "must_contain": "tadka", "description": "Must recognise tadka, not plain dal" },
+        { "field": "items[0].confidence", "must_be_above": 0.5, "description": "Confidence must exceed 0.5" }
+      ],
+      "reference": {
+        "serving_weight_g": 180,
+        "calories_kcal": null,
+        "protein_g": null,
+        "carbs_g": null,
+        "fat_g": null,
+        "source": "unavailable",
+        "reference_quality": "estimated",
+        "notes": "Image test — no test image available yet. Add dal_tadka.jpg to eval/images/ to run."
+      }
+    },
+    {
+      "id": "TC-024",
+      "category": "image_recognition",
+      "subcategory": "component_separation",
+      "pipeline_tier": "integration",
+      "description": "Thali plate — multiple components must be listed separately",
+      "input": {
+        "type": "image",
+        "image_path": "eval/images/north_indian_thali.jpg",
+        "meal_type": "lunch",
+        "user_notes": "North Indian thali with dal, rice, roti and sabzi"
+      },
+      "components": [
+        { "food_name": "dal",  "weight_g": 180 },
+        { "food_name": "rice", "weight_g": 180 },
+        { "food_name": "roti", "weight_g": 80 }
+      ],
+      "recognition_assertions": [
+        { "field": "items.length", "must_be_at_least": 3, "description": "Must identify at least 3 separate components" }
+      ],
+      "reference": {
+        "serving_weight_g": null,
+        "calories_kcal": null,
+        "protein_g": null,
+        "carbs_g": null,
+        "fat_g": null,
+        "source": "unavailable",
+        "reference_quality": "estimated",
+        "notes": "Image test — no test image available yet. Add north_indian_thali.jpg to eval/images/ to run."
+      }
+    }
+  ]
+}

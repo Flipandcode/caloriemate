@@ -9,13 +9,248 @@
  *      → cached in food_items table on first fetch
  *   2. Local DB (curated Indian foods + previously cached USDA results)
  *   3. AI estimator as last resort (flagged in logs)
+ *
+ * Preparation awareness:
+ *   - The USDA query is enriched with the dominant cooking keyword from
+ *     preparation_notes (e.g. "potato" + "boiled" → "potato boiled") so that
+ *     USDA can return the correct preparation variant when it has one.
+ *   - Explicit ingredient quantities in preparation_notes (e.g. "1 tsp ghee",
+ *     "2 tbsp oil") are parsed and their calorie contributions are added on top
+ *     of the base food's resolved nutrition.
+ *   - No arbitrary multipliers are applied. If no explicit quantity is given for
+ *     an added fat, no extra calories are invented.
  */
 
 import { type SupabaseClient } from "@supabase/supabase-js";
 import type { FoodItem } from "@/types/database";
-import { calculateNutrition, type MealItemNutrition } from "@/lib/nutrition/calculator";
+import { calculateNutrition, sumNutrition, type MealItemNutrition } from "@/lib/nutrition/calculator";
 import { estimateNutritionWithAi } from "@/lib/nutrition/ai-estimator";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { log } from "@/lib/logger";
+
+// ─── Preparation helpers ──────────────────────────────────────────────────────
+
+/**
+ * Addon calories may add at most this fraction of the base food's calories.
+ * Defence-in-depth bound: preparation notes are client-supplied text, so a
+ * note like "500g butter" must never dominate the item's nutrition. When the
+ * parsed addon total exceeds this share it is scaled down proportionally and
+ * the capping is logged.
+ */
+export const MAX_ADDON_CALORIE_SHARE = 0.3;
+
+function round2(n: number): number {
+  return Math.max(0, Math.round(n * 100) / 100);
+}
+
+/** Multiply every nutrient of a snapshot by `factor`, preserving 2-dp rounding. */
+export function scaleNutrition(n: MealItemNutrition, factor: number): MealItemNutrition {
+  return {
+    calories_kcal:   round2(n.calories_kcal   * factor),
+    protein_g:       round2(n.protein_g       * factor),
+    carbs_g:         round2(n.carbs_g         * factor),
+    fat_g:           round2(n.fat_g           * factor),
+    fiber_g:         round2(n.fiber_g        * factor),
+    sugar_g:         round2(n.sugar_g         * factor),
+    saturated_fat_g: round2(n.saturated_fat_g * factor),
+    sodium_mg:       round2(n.sodium_mg       * factor),
+  };
+}
+
+/**
+ * Cap an addon nutrition snapshot so its calories never exceed
+ * MAX_ADDON_CALORIE_SHARE of the base food's calories. Returns the (possibly
+ * scaled) addon plus whether capping was applied, so callers can log it.
+ */
+export function capAddonToShare(
+  baseCalories: number,
+  addon: MealItemNutrition,
+): { addon: MealItemNutrition; capped: boolean; factor: number } {
+  const maxAddonCalories = Math.max(0, baseCalories) * MAX_ADDON_CALORIE_SHARE;
+  if (addon.calories_kcal <= maxAddonCalories || addon.calories_kcal <= 0) {
+    return { addon, capped: false, factor: 1 };
+  }
+  const factor = maxAddonCalories / addon.calories_kcal;
+  return { addon: scaleNutrition(addon, factor), capped: true, factor };
+}
+
+/**
+ * Map a food_items.source value to the meal_items.nutrition_source tier.
+ * Used when an item was logged via an explicit food_item_id (search selection).
+ */
+export function nutritionSourceForFoodItem(
+  food: Pick<FoodItem, "source">,
+): "usda" | "database" {
+  return food.source === "usda" ? "usda" : "database";
+}
+
+/**
+ * Extract the single most significant cooking keyword from a preparation string.
+ * Used to enrich the USDA search query so the correct preparation variant is
+ * returned (e.g. "potatoes, boiled" rather than "potatoes, raw").
+ *
+ * Returns null when no recognised keyword is present, or when the keyword is
+ * negated ("no oil", "without butter").
+ */
+export function extractPrepKeyword(prep: string | null | undefined): string | null {
+  if (!prep) return null;
+  const lower = prep.toLowerCase();
+  // Strip negated fat mentions so "grilled, no oil" doesn't surface "oil"
+  const stripped = lower.replace(/\b(no|without)\s+(oil|ghee|butter|cream)\b/g, "");
+  // Check longer phrases before shorter tokens to avoid partial matches
+  const patterns: Array<[RegExp, string]> = [
+    [/\bshallow.?fried\b/, "shallow fried"],
+    [/\bdeep.?fried\b/,    "deep fried"],
+    [/\bstir.?fried\b/,    "stir-fried"],
+    [/\bghee\b/,           "ghee"],
+    [/\bfried\b/,          "fried"],
+    [/\bbutter\b/,         "butter"],
+    [/\bcream\b/,          "cream"],
+    [/\boil\b/,            "oil"],
+    [/\bsauteed\b/,        "sauteed"],
+    [/\bboiled\b/,         "boiled"],
+    [/\bsteamed\b/,        "steamed"],
+    [/\bgrilled\b/,        "grilled"],
+    [/\bbaked\b/,          "baked"],
+    [/\broasted\b/,        "roasted"],
+    [/\braw\b/,            "raw"],
+    [/\bpoached\b/,        "poached"],
+  ];
+  for (const [re, label] of patterns) {
+    if (re.test(stripped)) return label;
+  }
+  return null;
+}
+
+/**
+ * Returns true when the preparation string indicates that fat (ghee, butter,
+ * oil, cream) was added during cooking, using word-boundary matching to avoid
+ * false positives ("boil" contains "oil" as a substring).
+ */
+export function hasFatAdded(prep: string | null | undefined): boolean {
+  if (!prep) return false;
+  const lower = prep.toLowerCase();
+  if (/\bno\s+(oil|ghee|butter|cream)\b/.test(lower)) return false;
+  if (/\bwithout\s+(oil|ghee|butter|cream)\b/.test(lower)) return false;
+  return /\bghee\b|\bfried\b|\bbutter\b|\bcream\b|\boil\b|\bsauteed\b/.test(lower);
+}
+
+/** Nutrition values per 100 g for calorie-significant cooking additions. */
+const ADDON_NUTRITION_PER_100G: Record<string, MealItemNutrition> = {
+  ghee:   { calories_kcal: 900,  protein_g: 0,   carbs_g: 0,   fat_g: 99.5, fiber_g: 0, sugar_g: 0,   saturated_fat_g: 61.9, sodium_mg: 2  },
+  butter: { calories_kcal: 717,  protein_g: 0.9, carbs_g: 0.1, fat_g: 81,   fiber_g: 0, sugar_g: 0.1, saturated_fat_g: 51,   sodium_mg: 576 },
+  oil:    { calories_kcal: 884,  protein_g: 0,   carbs_g: 0,   fat_g: 100,  fiber_g: 0, sugar_g: 0,   saturated_fat_g: 14,   sodium_mg: 0  },
+  cream:  { calories_kcal: 340,  protein_g: 2.1, carbs_g: 2.8, fat_g: 35,   fiber_g: 0, sugar_g: 2.8, saturated_fat_g: 21.9, sodium_mg: 38 },
+};
+
+/** Maps ingredient name variants found in prep text to their ADDON_NUTRITION_PER_100G key. */
+const ADDON_INGREDIENT_MAP: Record<string, string> = {
+  ghee: "ghee", butter: "butter", cream: "cream",
+  oil: "oil", "coconut oil": "oil", "olive oil": "oil",
+  "vegetable oil": "oil", "sunflower oil": "oil", "mustard oil": "oil",
+};
+
+/** Volume/count unit to grams conversion for cooking fats. */
+const UNIT_TO_G: Record<string, number> = {
+  tsp: 4, teaspoon: 4, teaspoons: 4,
+  tbsp: 13, tablespoon: 13, tablespoons: 13,
+  g: 1, gram: 1, grams: 1,
+  ml: 0.9,  // oil/ghee density ≈ 0.9 g/ml
+};
+
+function parseFraction(s: string): number {
+  if (s.includes("/")) {
+    const [a, b] = s.split("/");
+    return parseFloat(a ?? "0") / parseFloat(b ?? "1");
+  }
+  return parseFloat(s);
+}
+
+export interface IngredientAddon {
+  ingredient: string;
+  quantity_g: number;
+  nutrition: MealItemNutrition;
+}
+
+/**
+ * Parse preparation_notes for explicit fat/ingredient quantities and return
+ * their nutritional contributions. Only ingredients with an explicit quantity
+ * produce a result — no quantities are invented.
+ *
+ * Examples that produce results:
+ *   "cooked in 1 tsp ghee"   → ghee 4 g
+ *   "2 tbsp oil"             → oil 26 g
+ *   "with 5g butter"         → butter 5 g
+ *   "1/2 tsp ghee"           → ghee 2 g
+ *
+ * Examples that produce no result (no explicit quantity):
+ *   "fried"
+ *   "cooked in ghee"   ← ghee present but no quantity stated
+ *   "grilled"
+ */
+export function parseIngredientAddons(prep: string | null | undefined): IngredientAddon[] {
+  if (!prep) return [];
+  const lower = prep.toLowerCase();
+  const addons: IngredientAddon[] = [];
+  const unitAlts = Object.keys(UNIT_TO_G).join("|");
+
+  for (const [ingName, addonKey] of Object.entries(ADDON_INGREDIENT_MAP)) {
+    const escaped = ingName.replace(/\s+/g, "\\s+");
+    const re = new RegExp(
+      `(\\d+(?:[./]\\d+)?)\\s*(${unitAlts})s?\\s+(?:of\\s+)?${escaped}`,
+      "i",
+    );
+    const m = lower.match(re);
+    if (!m) continue;
+
+    const qty = parseFraction(m[1] ?? "0");
+    const rawUnit = (m[2] ?? "g").toLowerCase();
+    // Normalise "teaspoons" → "teaspoon", "tablespoons" → "tablespoon"
+    const unitKey = Object.keys(UNIT_TO_G).find((k) => rawUnit.startsWith(k)) ?? "g";
+    const grams = qty * (UNIT_TO_G[unitKey] ?? 1);
+    if (grams <= 0) continue;
+
+    const per100 = ADDON_NUTRITION_PER_100G[addonKey];
+    if (!per100) continue;
+
+    const ratio = grams / 100;
+    addons.push({
+      ingredient: ingName,
+      quantity_g: Math.round(grams * 10) / 10,
+      nutrition: {
+        calories_kcal:   Math.round(per100.calories_kcal   * ratio * 10) / 10,
+        protein_g:       Math.round(per100.protein_g       * ratio * 10) / 10,
+        carbs_g:         Math.round(per100.carbs_g         * ratio * 10) / 10,
+        fat_g:           Math.round(per100.fat_g           * ratio * 10) / 10,
+        fiber_g:         Math.round(per100.fiber_g         * ratio * 10) / 10,
+        sugar_g:         Math.round(per100.sugar_g         * ratio * 10) / 10,
+        saturated_fat_g: Math.round(per100.saturated_fat_g * ratio * 10) / 10,
+        sodium_mg:       Math.round(per100.sodium_mg       * ratio * 10) / 10,
+      },
+    });
+  }
+  return addons;
+}
+
+/**
+ * Build the USDA search query string.
+ * Appends the dominant cooking keyword from preparation notes when present, so
+ * that USDA can return the correct preparation variant (e.g. "potato boiled"
+ * rather than "potato raw").
+ *
+ * Does NOT append fat keywords (ghee, butter, oil) because USDA is unlikely to
+ * have Indian-style fat preparations and a failed USDA lookup is better than a
+ * wrong one — the AI estimator handles those cases.
+ */
+function buildUsdaQuery(foodName: string, prepNotes: string | null | undefined): string {
+  const kw = extractPrepKeyword(prepNotes);
+  // Only append dry-cooking method keywords that USDA is likely to have
+  const usdaCookingKeywords = new Set(["boiled", "steamed", "grilled", "baked", "roasted", "raw", "poached", "fried", "stir-fried"]);
+  if (kw && usdaCookingKeywords.has(kw)) {
+    return `${foodName} ${kw}`;
+  }
+  return foodName;
+}
 
 // ─── USDA FoodData Central ────────────────────────────────────────────────────
 
@@ -46,14 +281,17 @@ function nutrient(list: UsdaFood["foodNutrients"], id: number): number {
 /**
  * Search USDA for a food name, pick the best match, cache it, return it.
  * Returns null if USDA has no key configured or no match found.
+ * When prepNotes contain a recognised cooking method the query is enriched
+ * (e.g. "potato boiled") to retrieve the correct preparation variant.
  */
 async function fetchFromUSDA(
   supabase: SupabaseClient,
   query: string,
+  prepNotes?: string | null,
 ): Promise<FoodItem | null> {
   const apiKey = process.env.USDA_API_KEY;
   if (!apiKey) {
-    console.warn("[food-lookup] USDA_API_KEY not set — skipping live fetch");
+    log.warn("usda_key_missing", { food_name: query });
     return null;
   }
 
@@ -68,17 +306,22 @@ async function fetchFromUSDA(
       .maybeSingle();
 
     if (cached) {
-      console.log(`[food-lookup] USDA cache hit: "${query}" → "${cached.name}"`);
+      log.debug("usda_cache_hit", { food_name: query, matched: cached.name });
       return cached as FoodItem;
     }
 
     // Live USDA fetch
-    // Single-word whole foods (fruits, veg) → append "raw" to avoid processed products
+    // Enrich the query with cooking method from prep notes (e.g. "potato boiled")
+    // Single-word whole foods without a cooking method → append "raw" to avoid processed products
     // Beverages and branded drinks → search as-is
     const BEVERAGE_HINTS = ["coke","cola","pepsi","juice","water","beer","wine","tea","coffee","drink","soda","sprite","fanta","energy","monster","redbull","lemonade","7up","dew"];
     const isBeverage = BEVERAGE_HINTS.some((h) => query.toLowerCase().includes(h));
     const words = query.trim().split(/\s+/);
-    const searchQuery = (!isBeverage && words.length === 1) ? `${query} raw` : query;
+    const enriched = buildUsdaQuery(query, prepNotes);
+    // Only append "raw" for single bare-word non-beverage foods with no cooking context
+    const searchQuery = enriched !== query
+      ? enriched
+      : (!isBeverage && words.length === 1) ? `${query} raw` : query;
 
     const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
     url.searchParams.set("api_key", apiKey);
@@ -96,7 +339,7 @@ async function fetchFromUSDA(
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) {
-      console.warn(`[food-lookup] USDA API error ${res.status} for "${query}":`, (await res.text()).slice(0, 300));
+      log.warn("usda_api_error", { food_name: query, status: res.status });
       return null;
     }
 
@@ -129,7 +372,7 @@ async function fetchFromUSDA(
 
     // Skip obviously bad data
     if (calories <= 0 && nutrient(n, USDA_NUTRIENTS.PROTEIN) <= 0) {
-      console.warn(`[food-lookup] USDA returned zero-nutrition entry for "${query}" — skipping`);
+      log.warn("usda_zero_nutrition", { food_name: query, fdc_id: best.fdcId, description: best.description });
       return null;
     }
 
@@ -187,9 +430,9 @@ async function fetchFromUSDA(
         .single();
 
       if (error) {
-        console.warn(`[food-lookup] Failed to cache USDA result for "${query}":`, error.message);
+        log.warn("usda_cache_write_failed", { food_name: query, error: error.message });
       } else {
-        console.log(`[food-lookup] USDA live: "${query}" → "${best.description}" (${calories} kcal/100g)`);
+        log.info("usda_live_hit", { food_name: query, matched: best.description, fdc_id: best.fdcId, calories_per_100g: calories });
         return saved as FoodItem;
       }
     }
@@ -206,7 +449,7 @@ async function fetchFromUSDA(
     } as unknown as FoodItem;
 
   } catch (err) {
-    console.warn(`[food-lookup] USDA fetch failed for "${query}":`, err);
+    log.error("usda_fetch_error", { food_name: query, error: err instanceof Error ? err.message : String(err) });
     return null;
   }
 }
@@ -252,6 +495,9 @@ async function lookupInDB(
 
 export type NutritionSource = "usda" | "database" | "ai_estimated" | "zero";
 
+/** Where the preparation_notes string originated, used to gate ingredient-addon parsing. */
+export type PreparationSource = "text" | "image" | "user";
+
 export interface ResolvedNutrition extends MealItemNutrition {
   source: NutritionSource;
   food_item_id: string | null;
@@ -263,6 +509,19 @@ export async function resolveNutrition(
   foodName: string,
   quantityG: number,
   preparationNotes?: string | null,
+  /**
+   * Where the preparation notes came from.
+   *
+   * - "text" or "user": the user typed this — explicit fat quantities
+   *   (e.g. "1 tsp ghee") are treated as confirmed and trigger addon calories.
+   * - "image": preparation notes were written by an AI model based on a photo.
+   *   Explicit-looking quantities in this string are model inferences, not user
+   *   measurements, and must NOT trigger addon calorie calculations.
+   *
+   * Defaults to "user" (safe: triggers addons) for backward compatibility with
+   * callers that pre-date this parameter.
+   */
+  preparationSource: PreparationSource = "user",
 ): Promise<ResolvedNutrition> {
   const zero: ResolvedNutrition = {
     calories_kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0,
@@ -270,10 +529,40 @@ export async function resolveNutrition(
     source: "zero", food_item_id: null, matched_name: null,
   };
 
+  // Only parse ingredient addons when the user explicitly stated the quantity.
+  // Image-sourced preparation notes may contain model-inferred quantities
+  // (e.g. "cooked with 1 tsp ghee") — applying them as confirmed calories
+  // would double-count an unverified guess.
+  const addonsAllowed = preparationSource !== "image";
+
   // ── 1. USDA live (always first) ───────────────────────────────────────────
-  const usdaRow = await fetchFromUSDA(supabase, foodName);
+  const usdaRow = await fetchFromUSDA(supabase, foodName, preparationNotes);
   if (usdaRow) {
-    const nutrition = calculateNutrition(usdaRow, quantityG);
+    const baseNutrition = calculateNutrition(usdaRow, quantityG);
+    const addons = addonsAllowed ? parseIngredientAddons(preparationNotes) : [];
+    let nutrition = baseNutrition;
+    if (addons.length > 0) {
+      const rawAddon = sumNutrition(addons.map((a) => a.nutrition));
+      const capped = capAddonToShare(baseNutrition.calories_kcal, rawAddon);
+      if (capped.capped) {
+        log.warn("addon_capped", {
+          food_name: foodName, quantity_g: quantityG,
+          base_kcal: baseNutrition.calories_kcal,
+          requested_addon_kcal: rawAddon.calories_kcal,
+          applied_addon_kcal: capped.addon.calories_kcal,
+          preparation_source: preparationSource,
+        });
+      } else {
+        log.info("nutrition_resolved_usda_addons", {
+          food_name: foodName, quantity_g: quantityG,
+          base_kcal: baseNutrition.calories_kcal, addon_kcal: rawAddon.calories_kcal,
+          addons: addons.map((a) => `${a.quantity_g}g ${a.ingredient}`).join(", "),
+        });
+      }
+      nutrition = sumNutrition([baseNutrition, capped.addon]);
+    } else {
+      log.debug("nutrition_resolved_usda", { food_name: foodName, quantity_g: quantityG, kcal: nutrition.calories_kcal });
+    }
     // Only store food_item_id if it was actually persisted (non-empty id)
     const persistedId = usdaRow.id && !usdaRow.id.startsWith("usda-") && usdaRow.id !== "" 
       ? usdaRow.id 
@@ -289,8 +578,30 @@ export async function resolveNutrition(
   // ── 2. Local DB (curated Indian foods not in USDA) ────────────────────────
   const dbRow = await lookupInDB(supabase, foodName);
   if (dbRow) {
-    const nutrition = calculateNutrition(dbRow, quantityG);
-    console.log(`[food-lookup] DB fallback: "${foodName}" → "${dbRow.name}" ${quantityG}g = ${nutrition.calories_kcal}kcal`);
+    const baseNutrition = calculateNutrition(dbRow, quantityG);
+    const addons = addonsAllowed ? parseIngredientAddons(preparationNotes) : [];
+    let nutrition = baseNutrition;
+    if (addons.length > 0) {
+      const rawAddon = sumNutrition(addons.map((a) => a.nutrition));
+      const capped = capAddonToShare(baseNutrition.calories_kcal, rawAddon);
+      if (capped.capped) {
+        log.warn("addon_capped", {
+          food_name: foodName, quantity_g: quantityG, matched: dbRow.name,
+          base_kcal: baseNutrition.calories_kcal,
+          requested_addon_kcal: rawAddon.calories_kcal,
+          applied_addon_kcal: capped.addon.calories_kcal,
+          preparation_source: preparationSource,
+        });
+      } else {
+        log.info("nutrition_resolved_db_addons", {
+          food_name: foodName, quantity_g: quantityG, matched: dbRow.name,
+          base_kcal: baseNutrition.calories_kcal, addon_kcal: rawAddon.calories_kcal,
+        });
+      }
+      nutrition = sumNutrition([baseNutrition, capped.addon]);
+    } else {
+      log.debug("nutrition_resolved_db", { food_name: foodName, quantity_g: quantityG, matched: dbRow.name, kcal: nutrition.calories_kcal });
+    }
     return {
       ...nutrition,
       source: "database",
@@ -307,10 +618,10 @@ export async function resolveNutrition(
   });
   if (aiEst) {
     const { source: _s, confidence: _c, ...values } = aiEst;
-    console.log(`[food-lookup] AI estimate: "${foodName}" ${quantityG}g = ${values.calories_kcal}kcal`);
+    log.info("nutrition_resolved_ai", { food_name: foodName, quantity_g: quantityG, kcal: values.calories_kcal });
     return { ...values, source: "ai_estimated", food_item_id: null, matched_name: null };
   }
 
-  console.warn(`[food-lookup] No nutrition found for "${foodName}" ${quantityG}g — stored as zero`);
+  log.warn("nutrition_unresolved", { food_name: foodName, quantity_g: quantityG });
   return zero;
 }

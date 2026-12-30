@@ -70,7 +70,15 @@ export function useRefresh() {
 export function useLogMeal() {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (body: { meal_type: MealType; meal_date: string; items: NewItem[] }) =>
+    mutationFn: (body: {
+      meal_type: MealType;
+      meal_date: string;
+      items: NewItem[];
+      /** Analysis log row id — server-side provenance binding (H2). */
+      analysis_id?: string;
+      /** Client-generated retry guard — prevents duplicate items (H6). */
+      idempotency_key?: string;
+    }) =>
       api<Meal>("/api/meals", { method: "POST", body, timeoutMs: 90_000 }),
     onSettled: refresh,
   });
@@ -99,6 +107,13 @@ export function useChangeItem() {
             food_name: item.food_name,
             quantity_g,
             preparation_notes: item.preparation_notes,
+            ingredient_notes: item.ingredient_notes ?? null,
+            // Forward the stored provenance so image-authored preparation notes
+            // are not re-applied as user-confirmed addon calories.
+            analysis_input_type: item.analysis_input_type ?? undefined,
+            // Retry guard: a repeated submit of THIS edit resolves to the same
+            // key, so the server's unique index turns the retry into a no-op.
+            submission_key: `edit-${item.id}-${quantity_g}`.slice(0, 64),
           },
         });
       }

@@ -42,7 +42,19 @@ function DiaryMeal({ meal, onDelete, onAddItem }: { meal: MealWithItems; onDelet
           {meal.items.map((item) => (
             <div key={item.id} className="flex items-center gap-3 px-4 py-2.5">
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{item.food_name}</p>
+                <p className="text-sm font-medium truncate">
+                  {item.food_name}
+                  {item.nutrition_source === "ai_estimated" && (
+                    <span className="ml-2 rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                      AI estimate
+                    </span>
+                  )}
+                  {item.nutrition_source === "zero" && (
+                    <span className="ml-2 rounded border border-muted bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      No nutrition data
+                    </span>
+                  )}
+                </p>
                 <p className="text-xs text-muted-foreground">{Math.round(item.quantity_g)}g{item.preparation_notes ? ` · ${item.preparation_notes}` : ""}</p>
               </div>
               <div className="text-right shrink-0">

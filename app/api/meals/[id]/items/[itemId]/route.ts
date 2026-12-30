@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { log } from "@/lib/logger";
 import { deleteMealItem } from "@/lib/services/meals";
 import type { ApiResponse } from "@/types/api";
 
@@ -15,7 +16,7 @@ export async function DELETE(_req: Request, { params }: Params): Promise<NextRes
     await deleteMealItem(supabase, claims.claims.sub as string, id, itemId);
     return NextResponse.json({ data: { deleted: true }, error: null });
   } catch (err: unknown) {
-    console.error("[DELETE /api/meals/[id]/items/[itemId]]", err);
+    log.error("delete__api_meals_[id]_items_[itemid_error", { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json({ data: null, error: { message: "Failed to delete item" } }, { status: 500 });
   }
 }

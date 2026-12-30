@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { log } from "@/lib/logger";
 import { updateMealSchema } from "@/lib/validations/meals";
 import { getMealById, updateMeal, deleteMeal } from "@/lib/services/meals";
 import type { ApiResponse } from "@/types/api";
@@ -18,7 +19,7 @@ export async function GET(_req: Request, { params }: Params): Promise<NextRespon
     if (!meal) return NextResponse.json({ data: null, error: { message: "Not found" } }, { status: 404 });
     return NextResponse.json({ data: meal, error: null });
   } catch (err: unknown) {
-    console.error("[GET /api/meals/[id]]", err);
+    log.error("get__api_meals_[id_error", { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json({ data: null, error: { message: "Failed to fetch meal" } }, { status: 500 });
   }
 }
@@ -43,7 +44,7 @@ export async function PUT(request: Request, { params }: Params): Promise<NextRes
     const meal = await updateMeal(supabase, claims.claims.sub as string, id, parsed.data);
     return NextResponse.json({ data: meal, error: null });
   } catch (err: unknown) {
-    console.error("[PUT /api/meals/[id]]", err);
+    log.error("put__api_meals_[id_error", { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json({ data: null, error: { message: "Failed to update meal" } }, { status: 500 });
   }
 }
@@ -58,7 +59,7 @@ export async function DELETE(_req: Request, { params }: Params): Promise<NextRes
     await deleteMeal(supabase, claims.claims.sub as string, id);
     return NextResponse.json({ data: { deleted: true }, error: null });
   } catch (err: unknown) {
-    console.error("[DELETE /api/meals/[id]]", err);
+    log.error("delete__api_meals_[id_error", { error: err instanceof Error ? err.message : String(err) });
     return NextResponse.json({ data: null, error: { message: "Failed to delete meal" } }, { status: 500 });
   }
 }

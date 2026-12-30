@@ -8,13 +8,12 @@
  * https://ai.google.dev/
  *
  * Models:
- *   - gemini-2.0-flash  — fast, free, handles both text and vision
- *   - gemini-1.5-flash  — fallback if 2.0 is unavailable
+ *   - gemini-3.5-flash-lite  — stable, free tier, handles both text and vision
  *
  * Required env vars:
  *   GEMINI_API_KEY       — from https://aistudio.google.com/app/apikey
- *   GEMINI_TEXT_MODEL    — defaults to gemini-2.0-flash
- *   GEMINI_VISION_MODEL  — defaults to gemini-2.0-flash (same model handles both)
+ *   GEMINI_TEXT_MODEL    — defaults to gemini-3.5-flash-lite
+ *   GEMINI_VISION_MODEL  — defaults to gemini-3.5-flash-lite (same model handles both)
  *
  * Privacy note: images are sent to Google's servers for processing.
  */
@@ -33,6 +32,19 @@ import type {
   GenerationResponse,
   MessagePart,
 } from "@/lib/ai/ai-provider.interface";
+
+/** Wall-clock cap on any single Gemini request (audit M6). */
+const REQUEST_TIMEOUT_MS = 45_000;
+
+/** Reject after REQUEST_TIMEOUT_MS so a hung SDK call cannot hold an invocation. */
+function withTimeout<T>(p: Promise<T>, ms = REQUEST_TIMEOUT_MS): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error(`Gemini request timed out after ${ms} ms`)), ms),
+    ),
+  ]);
+}
 
 /** Translate our MessagePart[] to Gemini Part[]. */
 function toGeminiParts(parts: MessagePart[]): Part[] {
@@ -89,6 +101,7 @@ export class GeminiProvider implements AiProvider {
     const model = this.client.getGenerativeModel({
       model: this.textModel,
       safetySettings: SAFETY_SETTINGS,
+      // Bound hung requests server-side instead of relying on SDK defaults.
       generationConfig: {
         maxOutputTokens: request.maxTokens ?? 2048,
         temperature:     request.temperature ?? 0.3,
@@ -116,7 +129,7 @@ export class GeminiProvider implements AiProvider {
     if (!lastMessage) throw new Error("No user message found");
 
     const chat = model.startChat({ history });
-    const result = await chat.sendMessage(lastMessage.content);
+    const result = await withTimeout(chat.sendMessage(lastMessage.content));
     const response = result.response;
 
     const latencyMs = Date.now() - start;
@@ -155,7 +168,7 @@ export class GeminiProvider implements AiProvider {
       contents: [{ role: "user", parts: contentParts }],
     };
 
-    const result   = await model.generateContent(geminiRequest);
+    const result   = await withTimeout(model.generateContent(geminiRequest));
     const response = result.response;
     const latencyMs = Date.now() - start;
 
@@ -169,11 +182,17 @@ export class GeminiProvider implements AiProvider {
   }
 
   async isAvailable(): Promise<boolean> {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return false;
     try {
-      // Lightweight probe: list models
+      // Header-authenticated probe: putting the key in the query string risks
+      // it landing in intermediary logs (audit H4).
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${process.env.GEMINI_API_KEY}`,
-        { signal: AbortSignal.timeout(5000) },
+        "https://generativelanguage.googleapis.com/v1beta/models",
+        {
+          headers: { "x-goog-api-key": apiKey },
+          signal: AbortSignal.timeout(5000),
+        },
       );
       return res.ok;
     } catch {

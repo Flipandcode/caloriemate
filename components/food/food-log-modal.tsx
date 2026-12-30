@@ -139,13 +139,16 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
   const [analyzing, setAnalyzing]     = useState(false);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [analysis, setAnalysis]       = useState<FoodAnalysisResponse | null>(null);
-  const [portionWarnings, setPortionWarnings] = useState<Array<{ food_name: string; note: string; suggestedWeightGrams: number }>>([]);
+  const [analysisInputType, setAnalysisInputType] = useState<"image" | "text">("text");
+  const [analysisId, setAnalysisId]   = useState<string>("");
+  const [portionWarnings, setPortionWarnings] = useState<Array<{ food_name: string; note: string; suggestedWeightGrams: number; weightIsEstimatedDefault: boolean }>>([]);
   const [isLogging, setIsLogging]     = useState(false);
   const fileRef                       = useRef<HTMLInputElement>(null);
 
   const reset = () => {
     setScreen("tabs"); setDescription(""); setImageFile(null); setImagePreview(null);
     setAnalyzing(false); setAnalyzeError(null); setAnalysis(null); setPortionWarnings([]);
+    setAnalysisInputType("text"); setAnalysisId("");
   };
 
   const handleClose = () => { reset(); onClose(); };
@@ -166,10 +169,12 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "image", imageBase64: base64, mimeType: imageFile.type as AllowedMimeType, mealType }),
       });
-      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings } | null; error: { message: string; detail?: string } | null };
+      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings; analysisId?: string; inputType?: "image" | "text" } | null; error: { message: string; detail?: string } | null };
       if (!res.ok || json.error) throw new Error(json.error?.detail ?? json.error?.message ?? "Analysis failed");
       setAnalysis(json.data!.analysis);
       setPortionWarnings(json.data!.portionWarnings);
+      setAnalysisInputType("image");
+      setAnalysisId(json.data!.analysisId ?? "");
       setScreen("review");
     } catch (err: unknown) {
       setAnalyzeError(err instanceof Error ? err.message : "Analysis failed");
@@ -185,10 +190,12 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type: "text", description: description.trim() }),
       });
-      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings } | null; error: { message: string; detail?: string } | null };
+      const json = await res.json() as { data: { analysis: FoodAnalysisResponse; portionWarnings: typeof portionWarnings; analysisId?: string; inputType?: "image" | "text" } | null; error: { message: string; detail?: string } | null };
       if (!res.ok || json.error) throw new Error(json.error?.detail ?? json.error?.message ?? "Analysis failed");
       setAnalysis(json.data!.analysis);
       setPortionWarnings(json.data!.portionWarnings);
+      setAnalysisInputType("text");
+      setAnalysisId(json.data!.analysisId ?? "");
       setScreen("review");
     } catch (err: unknown) {
       setAnalyzeError(err instanceof Error ? err.message : "Analysis failed");
@@ -197,6 +204,7 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
 
   const handleConfirmAi = async (items: Array<AiFoodItem & { _key: string }>) => {
     setIsLogging(true);
+    const submitKey = crypto.randomUUID();
     try {
       const res = await fetch("/api/meals", {
         method: "POST",
@@ -205,13 +213,25 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
           meal_type: mealType,
           meal_date: date,
           items: items.map((item) => ({
-            food_name:         item.food_name,
-            quantity_g:        item.estimated_weight_grams,
-            preparation_notes: item.preparation_method ?? null,
+            food_name:           item.food_name,
+            quantity_g:          item.estimated_weight_grams,
+            preparation_notes:   item.preparation_method ?? null,
+            ingredients_note:    item.ingredients_note ?? null,
+            analysis_input_type: analysisInputType,
           })),
+          // Server-side provenance binding (H2): lets the backend classify
+          // items from the stored analysis row instead of our claim alone.
+          analysis_id: analysisId || undefined,
+          // Retried submits must not duplicate logged items (H6).
+          idempotency_key: submitKey,
         }),
       });
       if (!res.ok) throw new Error("Failed to log meal");
+      const saved = await res.json() as { data: { items?: Array<{ food_name: string; calories_kcal: number; nutrition_source: string }> } | null };
+      const unresolved = (saved.data?.items ?? []).filter((i) => i.nutrition_source === "zero");
+      if (unresolved.length > 0) {
+        setAnalyzeError(`No nutrition data found for: ${unresolved.map((i) => i.food_name).join(", ")}. Try a different food name or add it manually.`);
+      }
       onLogged();
       handleClose();
     } catch (err: unknown) {

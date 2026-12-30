@@ -81,11 +81,76 @@ const FALLBACK_PER_100G: Record<string, Omit<MealItemNutrition, "calories_kcal">
   "coconut water": { calories_kcal: 19, protein_g: 0.7, carbs_g: 3.7, fat_g: 0.2, fiber_g: 1.1,  sugar_g: 2.6,  saturated_fat_g: 0.2,  sodium_mg: 105 },
 };
 
-/** Find a hardcoded fallback by fuzzy name match. */
+/**
+ * Keys that are generic single ingredients — common enough to appear as words
+ * inside composite dish names (e.g. "chicken" in "chicken biryani").
+ * For these keys the food name must be an exact (whole-word) match; a loose
+ * substring hit is not sufficient.
+ */
+const GENERIC_INGREDIENT_KEYS = new Set([
+  "egg", "chicken", "rice", "butter", "spinach", "tomato", "potato",
+  "mango", "milk", "bread", "cheese", "paneer",
+]);
+
+/**
+ * Returns true when preparation notes indicate that calorie-adding fat was used
+ * (ghee, butter, oil, cream, frying). Uses word-boundary matching to avoid
+ * false positives — "boiled" contains "oil" as a substring.
+ * Negations ("no oil", "without butter") are respected.
+ *
+ * When this returns true, the hardcoded per-100g fallback is skipped because
+ * base food values undercount the calories of the cooked version.
+ */
+function hasFatAdded(prep: string | null | undefined): boolean {
+  if (!prep) return false;
+  const lower = prep.toLowerCase();
+  if (/\bno\s+(oil|ghee|butter|cream)\b/.test(lower)) return false;
+  if (/\bwithout\s+(oil|ghee|butter|cream)\b/.test(lower)) return false;
+  return /\bghee\b|\bfried\b|\bbutter\b|\bcream\b|\boil\b|\bsauteed\b/.test(lower);
+}
+
+/**
+ * Normalize a food name: lowercase, collapse whitespace, strip punctuation.
+ * Used for all comparisons so "Egg , Fried Rice" and "egg fried rice" are equal.
+ */
+function normalizeName(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Return true if `key` appears as a complete word (or exact whole-name match)
+ * within `normalizedName`, AND the name is not a composite dish.
+ *
+ * Rules:
+ * 1. Exact whole-name match always wins (e.g. "egg" query → "egg" key).
+ * 2. For non-generic keys (fruits, nuts, specific products) a whole-word
+ *    boundary match is accepted even inside a multi-word name, because e.g.
+ *    "banana smoothie" being treated as banana is still far more accurate than
+ *    no match at all.
+ * 3. For generic ingredient keys the food name must be an exact match — we
+ *    never use plain "egg" values for "egg fried rice".
+ */
+function keyMatchesName(key: string, normalizedName: string): boolean {
+  // Rule 1: exact whole-name match — always accept.
+  if (normalizedName === key) return true;
+
+  if (GENERIC_INGREDIENT_KEYS.has(key)) {
+    // Rule 3: generic ingredient — only accept exact whole-name match (already
+    // handled above), so return false for any multi-word or compound name.
+    return false;
+  }
+
+  // Rule 2: non-generic key — accept if key appears as a whole word.
+  // Use word-boundary regex so "pear" doesn't match "peanut".
+  const wordBoundary = new RegExp(`(?<![a-z])${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z])`);
+  return wordBoundary.test(normalizedName);
+}
+
+/** Find a hardcoded fallback by safe name match. */
 function findHardcodedFallback(name: string, quantity_g: number): AiNutritionEstimate | null {
-  const lower = name.toLowerCase();
+  const normalized = normalizeName(name);
   for (const [key, per100] of Object.entries(FALLBACK_PER_100G)) {
-    if (lower.includes(key) || key.includes(lower.split(" ")[0] ?? "")) {
+    if (keyMatchesName(key, normalized)) {
       const ratio = quantity_g / 100;
       return {
         calories_kcal:   Math.round(per100.calories_kcal   * ratio * 10) / 10,
@@ -153,10 +218,15 @@ export async function estimateNutritionWithAi(
   input: EstimateInput,
 ): Promise<AiNutritionEstimate | null> {
   // 1. Try hardcoded fallback first (instant, no API call)
-  const hardcoded = findHardcodedFallback(input.food_name, input.quantity_g);
-  if (hardcoded) {
-    console.log(`[ai-estimator] Hardcoded match for "${input.food_name}" at ${input.quantity_g}g: ${hardcoded.calories_kcal}kcal`);
-    return hardcoded;
+  //    Skip when preparation notes indicate added fat — the base food values
+  //    would undercount calories and the AI call handles these cases accurately.
+  const skipFallback = hasFatAdded(input.preparation_notes);
+  if (!skipFallback) {
+    const hardcoded = findHardcodedFallback(input.food_name, input.quantity_g);
+    if (hardcoded) {
+      console.log(`[ai-estimator] Hardcoded match for "${input.food_name}" at ${input.quantity_g}g: ${hardcoded.calories_kcal}kcal`);
+      return hardcoded;
+    }
   }
 
   // 2. Ask AI
