@@ -1,82 +1,14 @@
 /**
+/**
  * Meals service — SERVER SIDE ONLY.
  * All nutrition values are calculated server-side. Never trust client submissions.
  */
 
 import { type SupabaseClient } from "@supabase/supabase-js";
 import { calculateNutrition } from "@/lib/nutrition/calculator";
-import { estimateNutritionWithAi } from "@/lib/nutrition/ai-estimator";
+import { resolveNutrition } from "@/lib/services/food-lookup";
 import type { MealWithItems, MealType } from "@/types/database";
 import type { CreateMealData, UpdateMealData } from "@/lib/validations/meals";
-
-/**
- * Look up a food item by name from the database.
- * Tries exact match first, then progressively looser matching.
- * Short food names (≤6 chars) only match exact or starts-with — never substring
- * — to prevent "milk" matching "Buttermilk".
- */
-async function lookupFoodByName(
-  supabase: SupabaseClient,
-  name: string,
-) {
-  const cleaned = name.trim().toLowerCase();
-
-  // 1. Exact name match (case-insensitive)
-  const { data: exact } = await supabase
-    .from("food_items")
-    .select("*")
-    .ilike("name", cleaned)
-    .eq("is_public", true)
-    .limit(1)
-    .maybeSingle();
-
-  if (exact) return exact;
-
-  // 2. DB name starts with the search term  (e.g. "milk" → "Milk (whole, cow)")
-  const { data: startsWith } = await supabase
-    .from("food_items")
-    .select("*")
-    .ilike("name", `${cleaned}%`)
-    .eq("is_public", true)
-    .limit(1)
-    .maybeSingle();
-
-  if (startsWith) return startsWith;
-
-  // 3. Search term contains DB name  (e.g. "paneer bhurji masala" → "Paneer bhurji")
-  //    Only for longer names (>6 chars) to avoid "milk" → "Buttermilk"
-  if (cleaned.length > 6) {
-    const { data: partial } = await supabase
-      .from("food_items")
-      .select("*")
-      .ilike("name", `%${cleaned}%`)
-      .eq("is_public", true)
-      .limit(1)
-      .maybeSingle();
-
-    if (partial) return partial;
-  }
-
-  // 4. Word-by-word match — only use words longer than 4 chars
-  //    Skip very generic words that cause false matches
-  const SKIP_WORDS = new Set(["with", "and", "the", "milk", "rice", "dal", "curry"]);
-  const words = cleaned
-    .split(" ")
-    .filter((w) => w.length > 4 && !SKIP_WORDS.has(w));
-
-  for (const word of words) {
-    const { data: wordMatch } = await supabase
-      .from("food_items")
-      .select("*")
-      .ilike("name", `%${word}%`)
-      .eq("is_public", true)
-      .limit(1)
-      .maybeSingle();
-    if (wordMatch) return wordMatch;
-  }
-
-  return null;
-}
 
 // ─── Create ───────────────────────────────────────────────────────────────────
 
@@ -103,44 +35,33 @@ export async function createMeal(
   // 2. Look up food items and calculate nutrition server-side
   const itemInserts = [];
   for (const item of data.items) {
-    let foodRow = null;
+    let nutrition: { calories_kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; saturated_fat_g: number; sodium_mg: number };
+    let foodItemId: string | null = item.food_item_id ?? null;
 
     if (item.food_item_id) {
-      // Explicit food_item_id — look up directly
+      // Explicit ID from food search — look up directly
       const { data: food } = await supabase
-        .from("food_items")
-        .select("*")
-        .eq("id", item.food_item_id)
-        .single();
-      foodRow = food;
-    } else {
-      // No ID (AI analysis result) — look up by name from the database
-      foodRow = await lookupFoodByName(supabase, item.food_name);
-    }
-
-    let nutrition: { calories_kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; saturated_fat_g: number; sodium_mg: number };
-
-    if (foodRow) {
-      nutrition = calculateNutrition(foodRow, item.quantity_g);
-    } else {
-      const aiEst = await estimateNutritionWithAi({
-        food_name:         item.food_name,
-        quantity_g:        item.quantity_g,
-        preparation_notes: item.preparation_notes,
-      });
-      if (aiEst) {
-        // Strip AI-only fields — meal_items table doesn't have source/confidence columns
-        const { source: _s, confidence: _c, ...values } = aiEst;
-        nutrition = values;
+        .from("food_items").select("*").eq("id", item.food_item_id).single();
+      if (food) {
+        nutrition = calculateNutrition(food, item.quantity_g);
       } else {
-        nutrition = { calories_kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0, sugar_g: 0, saturated_fat_g: 0, sodium_mg: 0 };
+        const resolved = await resolveNutrition(supabase, item.food_name, item.quantity_g, item.preparation_notes);
+        const { source: _s, food_item_id, matched_name: _m, ...values } = resolved;
+        nutrition = values;
+        foodItemId = food_item_id;
       }
+    } else {
+      // AI analysis result — resolve via DB → USDA → AI estimator
+      const resolved = await resolveNutrition(supabase, item.food_name, item.quantity_g, item.preparation_notes);
+      const { source: _s, food_item_id, matched_name: _m, ...values } = resolved;
+      nutrition = values;
+      foodItemId = food_item_id;
     }
 
     itemInserts.push({
       meal_id:           meal.id,
       user_id:           userId,
-      food_item_id:      foodRow?.id ?? null,
+      food_item_id:      foodItemId,
       food_name:         item.food_name,
       quantity_g:        item.quantity_g,
       preparation_notes: item.preparation_notes ?? null,
@@ -247,27 +168,13 @@ export async function addMealItem(
 
   if (item.food_item_id) {
     const { data: food } = await supabase
-      .from("food_items")
-      .select("*")
-      .eq("id", item.food_item_id)
-      .single();
+      .from("food_items").select("*").eq("id", item.food_item_id).single();
     if (food) nutrition = calculateNutrition(food, item.quantity_g);
   } else {
-    // Try to find nutrition by name
-    const food = await lookupFoodByName(supabase, item.food_name);
-    if (food) {
-      nutrition = calculateNutrition(food, item.quantity_g);
-      resolvedFoodId = food.id;
-    } else {
-      const aiEst = await estimateNutritionWithAi({
-        food_name:  item.food_name,
-        quantity_g: item.quantity_g,
-      });
-      if (aiEst) {
-        const { source: _s, confidence: _c, ...values } = aiEst;
-        nutrition = values;
-      }
-    }
+    const resolved = await resolveNutrition(supabase, item.food_name, item.quantity_g);
+    const { source: _s, food_item_id, matched_name: _m, ...values } = resolved;
+    nutrition = values;
+    resolvedFoodId = food_item_id;
   }
 
   const { error } = await supabase.from("meal_items").insert({
