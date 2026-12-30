@@ -74,6 +74,11 @@ const FALLBACK_PER_100G: Record<string, Omit<MealItemNutrition, "calories_kcal">
   coffee:      { calories_kcal: 2,   protein_g: 0.3,  carbs_g: 0,    fat_g: 0,    fiber_g: 0,    sugar_g: 0,    saturated_fat_g: 0,    sodium_mg: 2   },
   tea:         { calories_kcal: 1,   protein_g: 0,    carbs_g: 0.2,  fat_g: 0,    fiber_g: 0,    sugar_g: 0,    saturated_fat_g: 0,    sodium_mg: 1   },
   chocolate:   { calories_kcal: 546, protein_g: 4.9,  carbs_g: 59.4, fat_g: 31.3, fiber_g: 7.0,  sugar_g: 48,   saturated_fat_g: 18.5, sodium_mg: 24  },
+  "diet coke": { calories_kcal: 1,   protein_g: 0,    carbs_g: 0.1,  fat_g: 0,    fiber_g: 0,    sugar_g: 0.1,  saturated_fat_g: 0,    sodium_mg: 11  },
+  "diet pepsi":{ calories_kcal: 1,   protein_g: 0,    carbs_g: 0.1,  fat_g: 0,    fiber_g: 0,    sugar_g: 0,    saturated_fat_g: 0,    sodium_mg: 14  },
+  "coca cola": { calories_kcal: 42,  protein_g: 0,    carbs_g: 10.6, fat_g: 0,    fiber_g: 0,    sugar_g: 10.6, saturated_fat_g: 0,    sodium_mg: 10  },
+  cola:        { calories_kcal: 42,  protein_g: 0,    carbs_g: 10.6, fat_g: 0,    fiber_g: 0,    sugar_g: 10.6, saturated_fat_g: 0,    sodium_mg: 10  },
+  "coconut water": { calories_kcal: 19, protein_g: 0.7, carbs_g: 3.7, fat_g: 0.2, fiber_g: 1.1,  sugar_g: 2.6,  saturated_fat_g: 0.2,  sodium_mg: 105 },
 };
 
 /** Find a hardcoded fallback by fuzzy name match. */

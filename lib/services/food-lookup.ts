@@ -73,10 +73,12 @@ async function fetchFromUSDA(
     }
 
     // Live USDA fetch
-    // For single-word foods that are likely fruits/vegetables, append "raw" to get
-    // the whole food result rather than a processed product
+    // Single-word whole foods (fruits, veg) → append "raw" to avoid processed products
+    // Beverages and branded drinks → search as-is
+    const BEVERAGE_HINTS = ["coke","cola","pepsi","juice","water","beer","wine","tea","coffee","drink","soda","sprite","fanta","energy","monster","redbull","lemonade","7up","dew"];
+    const isBeverage = BEVERAGE_HINTS.some((h) => query.toLowerCase().includes(h));
     const words = query.trim().split(/\s+/);
-    const searchQuery = words.length === 1 ? `${query} raw` : query;
+    const searchQuery = (!isBeverage && words.length === 1) ? `${query} raw` : query;
 
     const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
     url.searchParams.set("api_key", apiKey);
@@ -101,12 +103,26 @@ async function fetchFromUSDA(
     const json = await res.json() as { foods?: UsdaFood[] };
     if (!json.foods?.length) return null;
 
-    // Pick best match — prefer results whose name starts with the query word
+    // Pick best match using a scoring approach:
+    // Score 3: description contains all query words
+    // Score 2: description starts with query
+    // Score 1: description contains the full query string
+    // Score 0: first result (fallback)
     const queryLower = query.toLowerCase();
-    const best =
-      json.foods.find((f) => f.description.toLowerCase().startsWith(queryLower)) ??
-      json.foods.find((f) => f.description.toLowerCase().includes(queryLower)) ??
-      json.foods[0]!;
+    const queryWords = queryLower.split(/\s+/).filter(Boolean);
+
+    const scored = json.foods.map((f) => {
+      const desc = f.description.toLowerCase();
+      const allWordsMatch = queryWords.every((w) => desc.includes(w));
+      const startsWith    = desc.startsWith(queryLower);
+      const contains      = desc.includes(queryLower);
+      const score         = allWordsMatch ? 3 : startsWith ? 2 : contains ? 1 : 0;
+      return { f, score };
+    });
+
+    // Sort by score descending, pick the best
+    scored.sort((a, b) => b.score - a.score);
+    const best = scored[0]!.f;
 
     const n = best.foodNutrients;
     const calories = nutrient(n, USDA_NUTRIENTS.ENERGY);
