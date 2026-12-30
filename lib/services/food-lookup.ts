@@ -125,17 +125,39 @@ async function fetchFromUSDA(
       created_by:  null,
     };
 
-    // Cache — upsert by source_id so duplicates are impossible
+    // Cache in DB — check existing first, then insert
+    // Can't use upsert without a unique constraint on source_id
+    const { data: existing } = await supabase
+      .from("food_items")
+      .select("id")
+      .eq("source", "usda")
+      .eq("source_id", String(best.fdcId))
+      .maybeSingle();
+
+    if (existing?.id) {
+      // Already cached — return full row
+      const { data: full } = await supabase
+        .from("food_items").select("*").eq("id", existing.id).single();
+      return (full as FoodItem) ?? null;
+    }
+
     const { data: saved, error } = await supabase
       .from("food_items")
-      .upsert({ ...row, name_aliases: [query.toLowerCase()] }, { onConflict: "source_id" })
+      .insert({ ...row, name_aliases: [query.toLowerCase()] })
       .select()
       .single();
 
     if (error) {
       console.warn(`[food-lookup] Failed to cache USDA result for "${query}":`, error.message);
-      // Return unsaved row anyway — nutrition is still correct
-      return { ...row, id: `usda-${best.fdcId}`, name_aliases: [], created_at: "", updated_at: "" } as unknown as FoodItem;
+      // Return the row WITHOUT a fake ID — caller will treat food_item_id as null
+      // but nutrition values are still correct
+      return {
+        ...row,
+        id: "",           // empty string signals "not persisted"
+        name_aliases: [],
+        created_at: "",
+        updated_at: "",
+      } as unknown as FoodItem;
     }
 
     console.log(`[food-lookup] USDA live: "${query}" → "${best.description}" (${calories} kcal/100g)`);
@@ -210,10 +232,14 @@ export async function resolveNutrition(
   const usdaRow = await fetchFromUSDA(supabase, foodName);
   if (usdaRow) {
     const nutrition = calculateNutrition(usdaRow, quantityG);
+    // Only store food_item_id if it was actually persisted (non-empty id)
+    const persistedId = usdaRow.id && !usdaRow.id.startsWith("usda-") && usdaRow.id !== "" 
+      ? usdaRow.id 
+      : null;
     return {
       ...nutrition,
       source: "usda",
-      food_item_id: "id" in usdaRow ? usdaRow.id : null,
+      food_item_id: persistedId,
       matched_name: usdaRow.name,
     };
   }
