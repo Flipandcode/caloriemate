@@ -45,3 +45,5 @@ next-env.d.ts
 /eval/results/*.json
 /eval/results/*.csv
 
+eas.json
+app.json
