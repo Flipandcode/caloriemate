@@ -1,12 +1,8 @@
 /**
  * AI nutrition estimator — SERVER SIDE ONLY.
  *
- * Used as a fallback when a food item is not found in the database.
- * Asks the AI to estimate nutritional values per 100g based on the food name,
- * weight, and optional preparation notes.
- *
- * Important: AI estimates are clearly marked as such (source = 'ai_estimated')
- * and are stored with the meal item. They should never be treated as ground truth.
+ * Fallback when a food item is not found in the local database.
+ * Returns nutritional values for the EXACT quantity specified (not per 100g).
  */
 
 import { createAiProvider } from "@/lib/ai/ai-provider.factory";
@@ -18,49 +14,75 @@ interface EstimateInput {
   preparation_notes?: string | null;
 }
 
-interface AiNutritionEstimate extends MealItemNutrition {
+export interface AiNutritionEstimate extends MealItemNutrition {
   source: "ai_estimated";
   confidence: "low" | "medium" | "high";
 }
 
-const SYSTEM_PROMPT = `You are a precise nutrition database. Given a food name, weight in grams, and optional preparation notes, return ONLY a JSON object with nutritional values for that exact quantity.
+// Hardcoded fallback values for very common foods that the DB might miss.
+// Per 100g values — multiplied by quantity_g/100 when used.
+const FALLBACK_PER_100G: Record<string, Omit<MealItemNutrition, "calories_kcal"> & { calories_kcal: number }> = {
+  milk:        { calories_kcal: 61,  protein_g: 3.2,  carbs_g: 4.8,  fat_g: 3.3,  fiber_g: 0,   sugar_g: 4.8,  saturated_fat_g: 2.1, sodium_mg: 43  },
+  muesli:      { calories_kcal: 367, protein_g: 9.5,  carbs_g: 66,   fat_g: 7.5,  fiber_g: 7.4, sugar_g: 24,   saturated_fat_g: 1.3, sodium_mg: 180 },
+  oats:        { calories_kcal: 379, protein_g: 13.2, carbs_g: 68,   fat_g: 6.5,  fiber_g: 10,  sugar_g: 1.1,  saturated_fat_g: 1.2, sodium_mg: 6   },
+  egg:         { calories_kcal: 155, protein_g: 12.6, carbs_g: 1.1,  fat_g: 10.6, fiber_g: 0,   sugar_g: 1.1,  saturated_fat_g: 2.8, sodium_mg: 124 },
+  bread:       { calories_kcal: 265, protein_g: 9.0,  carbs_g: 49,   fat_g: 3.2,  fiber_g: 2.7, sugar_g: 5,    saturated_fat_g: 0.7, sodium_mg: 491 },
+  "peanut butter": { calories_kcal: 588, protein_g: 25, carbs_g: 20, fat_g: 50,   fiber_g: 6,   sugar_g: 9,    saturated_fat_g: 10,  sodium_mg: 440 },
+  yogurt:      { calories_kcal: 61,  protein_g: 3.5,  carbs_g: 4.7,  fat_g: 3.3,  fiber_g: 0,   sugar_g: 4.7,  saturated_fat_g: 2.1, sodium_mg: 46  },
+  whey:        { calories_kcal: 352, protein_g: 75,   carbs_g: 11,   fat_g: 4,    fiber_g: 0,   sugar_g: 7,    saturated_fat_g: 1.5, sodium_mg: 350 },
+  chicken:     { calories_kcal: 165, protein_g: 31,   carbs_g: 0,    fat_g: 3.6,  fiber_g: 0,   sugar_g: 0,    saturated_fat_g: 1,   sodium_mg: 74  },
+  rice:        { calories_kcal: 130, protein_g: 2.7,  carbs_g: 28.2, fat_g: 0.3,  fiber_g: 0.4, sugar_g: 0,    saturated_fat_g: 0.1, sodium_mg: 1   },
+  pasta:       { calories_kcal: 158, protein_g: 5.8,  carbs_g: 31,   fat_g: 0.9,  fiber_g: 1.8, sugar_g: 0.6,  saturated_fat_g: 0.2, sodium_mg: 1   },
+  almonds:     { calories_kcal: 579, protein_g: 21,   carbs_g: 22,   fat_g: 50,   fiber_g: 12.5,sugar_g: 4.4,  saturated_fat_g: 3.8, sodium_mg: 1   },
+  banana:      { calories_kcal: 89,  protein_g: 1.1,  carbs_g: 23,   fat_g: 0.3,  fiber_g: 2.6, sugar_g: 12,   saturated_fat_g: 0.1, sodium_mg: 1   },
+  apple:       { calories_kcal: 52,  protein_g: 0.3,  carbs_g: 14,   fat_g: 0.2,  fiber_g: 2.4, sugar_g: 10,   saturated_fat_g: 0,   sodium_mg: 1   },
+  orange:      { calories_kcal: 47,  protein_g: 0.9,  carbs_g: 12,   fat_g: 0.1,  fiber_g: 2.4, sugar_g: 9,    saturated_fat_g: 0,   sodium_mg: 0   },
+  cheese:      { calories_kcal: 402, protein_g: 25,   carbs_g: 1.3,  fat_g: 33,   fiber_g: 0,   sugar_g: 0.5,  saturated_fat_g: 21,  sodium_mg: 621 },
+  butter:      { calories_kcal: 717, protein_g: 0.9,  carbs_g: 0.1,  fat_g: 81,   fiber_g: 0,   sugar_g: 0.1,  saturated_fat_g: 51,  sodium_mg: 576 },
+  sugar:       { calories_kcal: 387, protein_g: 0,    carbs_g: 100,  fat_g: 0,    fiber_g: 0,   sugar_g: 100,  saturated_fat_g: 0,   sodium_mg: 1   },
+  honey:       { calories_kcal: 304, protein_g: 0.3,  carbs_g: 82,   fat_g: 0,    fiber_g: 0.2, sugar_g: 82,   saturated_fat_g: 0,   sodium_mg: 4   },
+  coffee:      { calories_kcal: 2,   protein_g: 0.3,  carbs_g: 0,    fat_g: 0,    fiber_g: 0,   sugar_g: 0,    saturated_fat_g: 0,   sodium_mg: 2   },
+  tea:         { calories_kcal: 1,   protein_g: 0,    carbs_g: 0.2,  fat_g: 0,    fiber_g: 0,   sugar_g: 0,    saturated_fat_g: 0,   sodium_mg: 1   },
+  "coconut water": { calories_kcal: 19, protein_g: 0.7, carbs_g: 3.7, fat_g: 0.2, fiber_g: 1.1, sugar_g: 2.6,  saturated_fat_g: 0.2, sodium_mg: 105 },
+  salmon:      { calories_kcal: 208, protein_g: 20,   carbs_g: 0,    fat_g: 13,   fiber_g: 0,   sugar_g: 0,    saturated_fat_g: 3,   sodium_mg: 59  },
+  tuna:        { calories_kcal: 132, protein_g: 28,   carbs_g: 0,    fat_g: 1.3,  fiber_g: 0,   sugar_g: 0,    saturated_fat_g: 0.3, sodium_mg: 50  },
+};
 
-Return this exact JSON structure with numeric values only (no units, no text):
-{
-  "calories_kcal": number,
-  "protein_g": number,
-  "carbs_g": number,
-  "fat_g": number,
-  "fiber_g": number,
-  "sugar_g": number,
-  "saturated_fat_g": number,
-  "sodium_mg": number,
-  "confidence": "low" | "medium" | "high"
-}
-
-Rules:
-- All values must be numbers >= 0
-- Base values on well-established nutritional databases (USDA, IFCT)
-- For Indian foods, use IFCT 2017 values
-- confidence = "high" for common well-known foods
-- confidence = "medium" for foods with variable preparation
-- confidence = "low" for unusual or highly variable dishes
-- Return ONLY the JSON object, no explanation`;
-
-function buildUserPrompt(input: EstimateInput): string {
-  const parts = [
-    `Food: ${input.food_name}`,
-    `Weight: ${input.quantity_g}g`,
-  ];
-  if (input.preparation_notes) {
-    parts.push(`Preparation: ${input.preparation_notes}`);
+/** Find a hardcoded fallback by fuzzy name match. */
+function findHardcodedFallback(name: string, quantity_g: number): AiNutritionEstimate | null {
+  const lower = name.toLowerCase();
+  for (const [key, per100] of Object.entries(FALLBACK_PER_100G)) {
+    if (lower.includes(key) || key.includes(lower.split(" ")[0] ?? "")) {
+      const ratio = quantity_g / 100;
+      return {
+        calories_kcal:   Math.round(per100.calories_kcal   * ratio * 10) / 10,
+        protein_g:       Math.round(per100.protein_g       * ratio * 10) / 10,
+        carbs_g:         Math.round(per100.carbs_g         * ratio * 10) / 10,
+        fat_g:           Math.round(per100.fat_g           * ratio * 10) / 10,
+        fiber_g:         Math.round(per100.fiber_g         * ratio * 10) / 10,
+        sugar_g:         Math.round(per100.sugar_g         * ratio * 10) / 10,
+        saturated_fat_g: Math.round(per100.saturated_fat_g * ratio * 10) / 10,
+        sodium_mg:       Math.round(per100.sodium_mg       * ratio * 10) / 10,
+        source:          "ai_estimated",
+        confidence:      "high",
+      };
+    }
   }
-  return parts.join("\n");
+  return null;
 }
 
-function parseEstimateResponse(raw: string): AiNutritionEstimate | null {
+const SYSTEM_PROMPT = `You are a nutrition database API. Return ONLY a JSON object — no explanation, no markdown, no code fences.
+
+Given a food name and exact weight in grams, return the nutritional values for THAT EXACT WEIGHT.
+
+Required JSON format:
+{"calories_kcal":number,"protein_g":number,"carbs_g":number,"fat_g":number,"fiber_g":number,"sugar_g":number,"saturated_fat_g":number,"sodium_mg":number,"confidence":"high"|"medium"|"low"}
+
+Base your values on USDA FoodData Central or IFCT 2017 for Indian foods.
+All numbers must be >= 0. Return ONLY the JSON.`;
+
+function extractNutritionFromResponse(raw: string): AiNutritionEstimate | null {
   try {
-    // Strip think tags and code fences
     const cleaned = raw
       .replace(/<think>[\s\S]*?<\/think>/gi, "")
       .replace(/^```(?:json)?\s*/i, "")
@@ -71,49 +93,68 @@ function parseEstimateResponse(raw: string): AiNutritionEstimate | null {
     const end   = cleaned.lastIndexOf("}");
     if (start === -1 || end === -1) return null;
 
-    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    const p = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+
+    // Validate — if calories are 0 and everything is 0, the model failed
+    const calories = Number(p.calories_kcal ?? 0);
+    if (calories === 0 && Number(p.protein_g ?? 0) === 0) return null;
 
     return {
-      calories_kcal:    Math.max(0, Number(parsed.calories_kcal   ?? 0)),
-      protein_g:        Math.max(0, Number(parsed.protein_g       ?? 0)),
-      carbs_g:          Math.max(0, Number(parsed.carbs_g         ?? 0)),
-      fat_g:            Math.max(0, Number(parsed.fat_g           ?? 0)),
-      fiber_g:          Math.max(0, Number(parsed.fiber_g         ?? 0)),
-      sugar_g:          Math.max(0, Number(parsed.sugar_g         ?? 0)),
-      saturated_fat_g:  Math.max(0, Number(parsed.saturated_fat_g ?? 0)),
-      sodium_mg:        Math.max(0, Number(parsed.sodium_mg       ?? 0)),
+      calories_kcal:    Math.max(0, calories),
+      protein_g:        Math.max(0, Number(p.protein_g       ?? 0)),
+      carbs_g:          Math.max(0, Number(p.carbs_g         ?? 0)),
+      fat_g:            Math.max(0, Number(p.fat_g           ?? 0)),
+      fiber_g:          Math.max(0, Number(p.fiber_g         ?? 0)),
+      sugar_g:          Math.max(0, Number(p.sugar_g         ?? 0)),
+      saturated_fat_g:  Math.max(0, Number(p.saturated_fat_g ?? 0)),
+      sodium_mg:        Math.max(0, Number(p.sodium_mg       ?? 0)),
       source:           "ai_estimated",
-      confidence:       (["low", "medium", "high"].includes(String(parsed.confidence))
-                          ? parsed.confidence
-                          : "medium") as "low" | "medium" | "high",
+      confidence:       (["low","medium","high"].includes(String(p.confidence)) ? p.confidence : "medium") as "low"|"medium"|"high",
     };
   } catch {
     return null;
   }
 }
 
-/**
- * Ask the AI to estimate nutrition for a food item.
- * Returns null if the AI call fails — the caller should handle the fallback.
- */
 export async function estimateNutritionWithAi(
   input: EstimateInput,
 ): Promise<AiNutritionEstimate | null> {
+  // 1. Try hardcoded fallback first (instant, no API call)
+  const hardcoded = findHardcodedFallback(input.food_name, input.quantity_g);
+  if (hardcoded) {
+    console.log(`[ai-estimator] Hardcoded match for "${input.food_name}" at ${input.quantity_g}g: ${hardcoded.calories_kcal}kcal`);
+    return hardcoded;
+  }
+
+  // 2. Ask AI
   try {
     const provider = createAiProvider();
+    const userPrompt = [
+      `Food: ${input.food_name}`,
+      `Weight: ${input.quantity_g}g`,
+      input.preparation_notes ? `Preparation: ${input.preparation_notes}` : "",
+    ].filter(Boolean).join("\n");
+
     const response = await provider.generateText({
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user",   content: buildUserPrompt(input) },
+        { role: "user",   content: userPrompt },
       ],
-      maxTokens:   512,
-      temperature: 0.1,
-      jsonMode:    false, // extract manually to handle think tags
+      maxTokens:   256,
+      temperature: 0.0,
+      jsonMode:    true,
     });
 
-    return parseEstimateResponse(response.content);
+    const result = extractNutritionFromResponse(response.content);
+    if (result) {
+      console.log(`[ai-estimator] AI estimate for "${input.food_name}" ${input.quantity_g}g: ${result.calories_kcal}kcal, ${result.protein_g}g protein`);
+      return result;
+    }
+
+    console.warn(`[ai-estimator] AI returned unparseable response for "${input.food_name}":`, response.content.slice(0, 200));
+    return null;
   } catch (err) {
-    console.warn("[ai-estimator] Failed to estimate nutrition for:", input.food_name, err);
+    console.warn(`[ai-estimator] API call failed for "${input.food_name}":`, err);
     return null;
   }
 }
