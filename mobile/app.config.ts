@@ -22,6 +22,10 @@ const config: ExpoConfig = {
     package: BUNDLE_ID,
     adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", backgroundColor: "#15803d" },
   },
+  extra: {
+    eas: { projectId: "cbd8135d-aed1-4c4f-98e9-c75d9f4d1759" },
+  },
+  owner: "caloriemate",
   plugins: [
     "expo-router",
     "expo-secure-store",
