@@ -13,9 +13,9 @@ async function DiaryContent() {
 
   const userId = claims.claims.sub as string;
   const today  = new Date().toISOString().split("T")[0];
-  const data   = await getDashboardData(supabase, userId, today);
+  const data   = await getDashboardData(supabase, userId, today!);
 
-  return <DiaryView initialData={data} initialDate={today} />;
+  return <DiaryView initialData={data} initialDate={today!} />;
 }
 
 export default function DiaryPage() {

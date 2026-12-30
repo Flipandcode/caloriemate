@@ -1,16 +1,20 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef, lazy, Suspense } from "react";
 import { CalorieRing } from "@/components/dashboard/calorie-ring";
 import { MacroBar } from "@/components/dashboard/macro-bar";
 import { MealSection } from "@/components/dashboard/meal-section";
 import { WaterTracker } from "@/components/dashboard/water-tracker";
 import { DateNavigator } from "@/components/dashboard/date-navigator";
-import { FoodLogModal } from "@/components/food/food-log-modal";
 import { Camera, Keyboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { DashboardData } from "@/lib/services/dashboard";
 import type { MealType } from "@/types/database";
+
+// Lazy load FoodLogModal — it pulls in Dialog, Tabs, AI schemas; not needed until user taps
+const FoodLogModal = lazy(() =>
+  import("@/components/food/food-log-modal").then((m) => ({ default: m.FoodLogModal }))
+);
 
 const MEAL_TYPES: MealType[] = ["breakfast", "lunch", "dinner", "snack"];
 
@@ -20,30 +24,45 @@ interface DashboardViewProps {
 }
 
 export function DashboardView({ initialData, initialDate }: DashboardViewProps) {
-  const [date, setDate]         = useState(initialDate);
-  const [data, setData]         = useState<DashboardData>(initialData);
-  const [loading, setLoading]   = useState(false);
+  const [date, setDate]           = useState(initialDate);
+  const [data, setData]           = useState<DashboardData>(initialData);
+  const [loading, setLoading]     = useState(false);
   const [waterTotal, setWaterTotal] = useState(initialData.water_ml);
   const [modalOpen, setModalOpen]   = useState(false);
   const [activeMealType, setActiveMealType] = useState<MealType>("breakfast");
 
+  // Client-side date cache — going back to a previously visited date is instant
+  const cache = useRef<Map<string, DashboardData>>(new Map([[initialDate, initialData]]));
+
   const fetchData = useCallback(async (d: string) => {
+    // Return cached data immediately
+    const cached = cache.current.get(d);
+    if (cached) {
+      setData(cached);
+      setWaterTotal(cached.water_ml);
+      return;
+    }
     setLoading(true);
     try {
       const res  = await fetch(`/api/dashboard?date=${d}`);
       const json = await res.json() as { data: DashboardData | null; error: unknown };
-      if (json.data) { setData(json.data); setWaterTotal(json.data.water_ml); }
+      if (json.data) {
+        cache.current.set(d, json.data);
+        // Keep cache small — max 7 dates
+        if (cache.current.size > 7) {
+          const oldest = cache.current.keys().next().value;
+          if (oldest) cache.current.delete(oldest);
+        }
+        setData(json.data);
+        setWaterTotal(json.data.water_ml);
+      }
     } finally { setLoading(false); }
   }, []);
 
   const handleDateChange = (newDate: string) => { setDate(newDate); fetchData(newDate); };
-
-  const handleAddFood = (mealType: MealType) => {
-    setActiveMealType(mealType);
-    setModalOpen(true);
-  };
-
-  const handleLogged = () => fetchData(date);
+  const handleAddFood    = (mealType: MealType) => { setActiveMealType(mealType); setModalOpen(true); };
+  // Invalidate cache for current date so fresh data is fetched after logging
+  const handleLogged     = () => { cache.current.delete(date); fetchData(date); };
 
   const { targets, meals, totals } = data;
 
@@ -168,13 +187,15 @@ export function DashboardView({ initialData, initialDate }: DashboardViewProps) 
 
       </div>
 
-      <FoodLogModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        mealType={activeMealType}
-        date={date}
-        onLogged={handleLogged}
-      />
+      <Suspense fallback={null}>
+        <FoodLogModal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          mealType={activeMealType}
+          date={date}
+          onLogged={handleLogged}
+        />
+      </Suspense>
     </div>
   );
 }

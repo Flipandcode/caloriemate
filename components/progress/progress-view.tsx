@@ -1,14 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import {
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, ReferenceLine, Cell,
-} from "recharts";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { TrendingDown, TrendingUp, Minus, Scale, Target, Flame } from "lucide-react";
+import { TrendingDown, TrendingUp, Scale, Target, Flame } from "lucide-react";
 import type { ProgressData } from "@/app/api/progress/route";
+
+// Lazy load Recharts — it's large and only needed on this page
+const Charts = lazy(() => import("@/components/progress/progress-charts"));
 
 type Range = "7d" | "30d" | "90d";
 
@@ -21,16 +20,21 @@ export function ProgressView({ currentWeight }: ProgressViewProps) {
   const [weight, setWeight] = useState(currentWeight?.toString() ?? "");
   const [logMsg, setLogMsg] = useState("");
 
-  const fetchData = async (r: Range) => {
+  // Cache responses per range so switching back is instant
+  const cache = useRef<Map<Range, ProgressData>>(new Map());
+
+  const fetchData = useCallback(async (r: Range) => {
+    const cached = cache.current.get(r);
+    if (cached) { setData(cached); setLoading(false); return; }
     setLoading(true);
     try {
       const res  = await fetch(`/api/progress?range=${r}`);
       const json = await res.json() as { data: ProgressData | null };
-      if (json.data) setData(json.data);
+      if (json.data) { cache.current.set(r, json.data); setData(json.data); }
     } finally { setLoading(false); }
-  };
+  }, []);
 
-  useEffect(() => { fetchData(range); }, [range]);
+  useEffect(() => { void fetchData(range); }, [range, fetchData]);
 
   const logWeight = async () => {
     const kg = parseFloat(weight);
@@ -44,7 +48,11 @@ export function ProgressView({ currentWeight }: ProgressViewProps) {
   };
 
   if (loading || !data) {
-    return <div className="flex items-center justify-center min-h-[60vh]"><div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" /></div>;
+    return (
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
   }
 
   const weightData = data.weightLogs.map((w) => ({ date: w.logged_at.slice(5), weight: Number(w.weight_kg) }));
@@ -68,9 +76,9 @@ export function ProgressView({ currentWeight }: ProgressViewProps) {
       {/* Stats row */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { icon: Flame,  label: "Avg calories", value: `${data.weeklyAvg.calories}`, unit: "kcal/day" },
-          { icon: Target, label: "Days on target", value: `${data.daysOnTarget}`, unit: `of ${data.dailyCalories.length}` },
-          { icon: Scale,  label: "Weight change", value: weightChange > 0 ? `+${weightChange.toFixed(1)}` : weightChange.toFixed(1), unit: "kg" },
+          { icon: Flame,  label: "Avg calories",   value: `${data.weeklyAvg.calories}`, unit: "kcal/day" },
+          { icon: Target, label: "Days on target",  value: `${data.daysOnTarget}`,       unit: `of ${data.dailyCalories.length}` },
+          { icon: Scale,  label: "Weight change",   value: weightChange > 0 ? `+${weightChange.toFixed(1)}` : weightChange.toFixed(1), unit: "kg" },
         ].map(({ icon: Icon, label, value, unit }) => (
           <div key={label} className="rounded-xl border bg-card p-4 text-center">
             <Icon className="h-4 w-4 text-primary mx-auto mb-1" />
@@ -81,48 +89,19 @@ export function ProgressView({ currentWeight }: ProgressViewProps) {
         ))}
       </div>
 
-      {/* Calorie history chart */}
-      <div className="rounded-xl border bg-card p-4 space-y-3">
-        <h2 className="text-sm font-semibold">Daily calories</h2>
-        <ResponsiveContainer width="100%" height={180}>
-          <BarChart data={data.dailyCalories} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-            <XAxis dataKey="date" tick={{ fontSize: 10 }} tickFormatter={(v: string) => v.slice(5)} />
-            <YAxis tick={{ fontSize: 10 }} />
-            <Tooltip formatter={(v) => [`${v} kcal`, "Calories"]} />
-            <ReferenceLine y={data.targetCalories} stroke="hsl(var(--primary))" strokeDasharray="4 4" label={{ value: "Target", position: "right", fontSize: 10 }} />
-            <Bar dataKey="calories" radius={[4, 4, 0, 0]}>
-              {data.dailyCalories.map((entry, i) => (
-                <Cell key={i} fill={entry.calories <= entry.target * 1.05 ? "hsl(var(--primary))" : "hsl(var(--destructive))"} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Weight chart */}
-      {weightData.length > 1 && (
-        <div className="rounded-xl border bg-card p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Weight</h2>
-            {weightChange !== 0 && (
-              <span className={`flex items-center gap-1 text-xs font-medium ${weightChange < 0 ? "text-green-600" : "text-amber-600"}`}>
-                {weightChange < 0 ? <TrendingDown className="h-3.5 w-3.5" /> : <TrendingUp className="h-3.5 w-3.5" />}
-                {Math.abs(weightChange).toFixed(1)}kg {weightChange < 0 ? "lost" : "gained"}
-              </span>
-            )}
-          </div>
-          <ResponsiveContainer width="100%" height={160}>
-            <LineChart data={weightData} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-              <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-              <YAxis tick={{ fontSize: 10 }} domain={["auto", "auto"]} />
-              <Tooltip formatter={(v) => [`${v} kg`, "Weight"]} />
-              <Line type="monotone" dataKey="weight" stroke="hsl(var(--primary))" strokeWidth={2} dot={{ r: 3 }} />
-            </LineChart>
-          </ResponsiveContainer>
+      {/* Charts — lazy loaded */}
+      <Suspense fallback={
+        <div className="space-y-4">
+          {[180, 160].map((h) => (
+            <div key={h} className="rounded-xl border bg-card p-4">
+              <div className="h-4 w-32 bg-muted animate-pulse rounded mb-3" />
+              <div className={`bg-muted animate-pulse rounded`} style={{ height: h }} />
+            </div>
+          ))}
         </div>
-      )}
+      }>
+        <Charts data={data} weightData={weightData} weightChange={weightChange} />
+      </Suspense>
 
       {/* Log weight */}
       <div className="rounded-xl border bg-card p-4 space-y-3">

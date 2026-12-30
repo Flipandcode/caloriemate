@@ -17,7 +17,7 @@ async function ProfileContent() {
   const [profile, goal, targets] = await Promise.all([
     getProfile(supabase, userId),
     getActiveFitnessGoal(supabase, userId),
-    getDailyTargets(supabase, userId, today),
+    getDailyTargets(supabase, userId, today!),
   ]);
 
   if (!profile) redirect("/onboarding");

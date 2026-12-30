@@ -13,20 +13,10 @@ async function DashboardContent() {
   if (!claims?.claims) redirect("/auth/login");
 
   const userId = claims.claims.sub as string;
+  const today  = new Date().toISOString().split("T")[0];
+  const data   = await getDashboardData(supabase, userId, today!);
 
-  // Check onboarding
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("onboarding_completed")
-    .eq("id", userId)
-    .single();
-
-  if (!profile?.onboarding_completed) redirect("/onboarding");
-
-  const today = new Date().toISOString().split("T")[0];
-  const data  = await getDashboardData(supabase, userId, today);
-
-  return <DashboardView initialData={data} initialDate={today} />;
+  return <DashboardView initialData={data} initialDate={today!} />;
 }
 
 export default function DashboardPage() {

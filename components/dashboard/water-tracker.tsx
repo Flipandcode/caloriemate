@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Droplets, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
@@ -16,16 +16,27 @@ interface WaterTrackerProps {
 
 export function WaterTracker({ consumed_ml, target_ml, date, onUpdate }: WaterTrackerProps) {
   const [loading, setLoading] = useState(false);
+  // Cache user ID on mount — avoids a round-trip to auth on every tap
+  const userIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getSession().then(({ data }) => {
+      userIdRef.current = data.session?.user.id ?? null;
+    });
+  }, []);
+
   const pct = target_ml > 0 ? Math.min((consumed_ml / target_ml) * 100, 100) : 0;
+  const glasses = Math.round(consumed_ml / 250);
+  const targetGlasses = Math.round(target_ml / 250);
 
   const addWater = async (amount_ml: number) => {
+    if (!userIdRef.current) return;
     setLoading(true);
     try {
       const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
       const { error } = await supabase.from("water_logs").insert({
-        user_id:   user.id,
+        user_id:   userIdRef.current,
         amount_ml,
         logged_at: new Date().toISOString(),
       });
@@ -34,9 +45,6 @@ export function WaterTracker({ consumed_ml, target_ml, date, onUpdate }: WaterTr
       setLoading(false);
     }
   };
-
-  const glasses = Math.round(consumed_ml / 250);
-  const targetGlasses = Math.round(target_ml / 250);
 
   return (
     <div className="rounded-xl border bg-card p-4 space-y-3">
@@ -48,19 +56,15 @@ export function WaterTracker({ consumed_ml, target_ml, date, onUpdate }: WaterTr
         </span>
       </div>
 
-      {/* Glasses visual */}
       <div className="flex gap-1 flex-wrap">
         {Array.from({ length: Math.max(targetGlasses, 8) }).map((_, i) => (
           <div
             key={i}
-            className={`h-5 w-3 rounded-sm transition-colors ${
-              i < glasses ? "bg-blue-500" : "bg-muted"
-            }`}
+            className={`h-5 w-3 rounded-sm transition-colors ${i < glasses ? "bg-blue-500" : "bg-muted"}`}
           />
         ))}
       </div>
 
-      {/* Progress bar */}
       <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
         <div
           className="h-1.5 rounded-full bg-blue-500 transition-all duration-500"
@@ -68,7 +72,6 @@ export function WaterTracker({ consumed_ml, target_ml, date, onUpdate }: WaterTr
         />
       </div>
 
-      {/* Quick add buttons */}
       <div className="flex gap-1.5 flex-wrap">
         {QUICK_AMOUNTS.map((ml) => (
           <Button
