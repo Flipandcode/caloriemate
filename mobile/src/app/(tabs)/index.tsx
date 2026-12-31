@@ -15,7 +15,7 @@ export default function Home() {
   const profile = useProfile();
   const day = useDashboard(date);
   const water = useWater(date);
-  const add = (meal: MealType, tab = "search") => router.push({ pathname: "/add", params: { meal, date, tab } });
+  const add = (meal: MealType, tab = "search", locked = false) => router.push({ pathname: "/add", params: { meal, date, tab, locked: locked ? "1" : "0" } });
 
   return (
     <Screen onRefresh={() => void day.refetch()} refreshing={day.isRefetching}>
@@ -40,7 +40,7 @@ export default function Home() {
                     <T bold>{MEAL_LABELS[type]}</T>
                     <T muted size={13}>{items.length ? `${Math.round(calories)} kcal` : "Nothing logged"}</T>
                   </Grow>
-                  <IconButton label={`Add to ${MEAL_LABELS[type]}`} onPress={() => add(type)}><Plus color={c.primary} /></IconButton>
+                  <IconButton label={`Add to ${MEAL_LABELS[type]}`} onPress={() => add(type, "describe", true)}><Plus color={c.primary} /></IconButton>
                 </Row>
                 {items.map((item) => (
                   <Row key={item.id}>

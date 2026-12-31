@@ -48,9 +48,11 @@ async function prepare(asset: ImagePicker.ImagePickerAsset) {
 
 export default function AddFood() {
   const c = useColors();
-  const params = useLocalSearchParams() as { meal?: MealType; date?: string; tab?: Tab };
+  const params = useLocalSearchParams() as { meal?: MealType; date?: string; tab?: Tab; locked?: string };
   const [date] = useState(params.date ?? localDate());
-  const [meal, setMeal] = useState<MealType>(params.meal ?? mealForNow());
+  // locked="1" means the user tapped + on a specific meal row — lock to that meal.
+  const isLocked = params.locked === "1" && MEAL_TYPES.includes(params.meal as MealType);
+  const [meal, setMeal] = useState<MealType>((params.meal as MealType) ?? mealForNow());
   const [tab, setTab] = useState<Tab>(params.tab === "photo" ? "photo" : "describe");
 
   const [description, setDescription] = useState("");
@@ -103,7 +105,12 @@ export default function AddFood() {
     }
   };
 
-  const mealChips = <Chips options={MEAL_TYPES.map((m) => ({ value: m, label: MEAL_LABELS[m] }))} selected={[meal]} onPress={setMeal} />;
+  // When opened from a specific meal's + button, show a locked label instead of editable chips.
+  const mealChips = isLocked ? (
+    <T muted size={13}>Adding to <T bold size={13}>{MEAL_LABELS[meal]}</T></T>
+  ) : (
+    <Chips options={MEAL_TYPES.map((m) => ({ value: m, label: MEAL_LABELS[m] }))} selected={[meal]} onPress={setMeal} />
+  );
 
   // ── Review: nothing is saved until the user confirms ──────────────────────
   if (drafts && result) {
