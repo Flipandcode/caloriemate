@@ -1,17 +1,14 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
-import { Camera, Keyboard, Search, X, Upload, Loader2, AlertCircle } from "lucide-react";
+import { useState, useRef } from "react";
+import { Camera, Keyboard, X, Upload, Loader2, AlertCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { AiReview } from "@/components/food/ai-review";
 import { fileToBase64, type AllowedMimeType } from "@/lib/services/image-upload";
 import type { FoodAnalysisResponse, AiFoodItem } from "@/lib/ai/schemas/food-analysis.schema";
-import type { FoodSearchResult } from "@/lib/services/food-search";
 import type { MealType } from "@/types/database";
 
 interface FoodLogModalProps {
@@ -28,107 +25,6 @@ const MEAL_LABELS: Record<MealType, string> = {
   breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snacks",
 };
 
-// ─── Search tab ───────────────────────────────────────────────────────────────
-
-function SearchTab({
-  onSelectFood,
-}: {
-  onSelectFood: (food: FoodSearchResult, qty: number) => void;
-}) {
-  const [query, setQuery]       = useState("");
-  const [results, setResults]   = useState<FoodSearchResult[]>([]);
-  const [loading, setLoading]   = useState(false);
-  const [selected, setSelected] = useState<FoodSearchResult | null>(null);
-  const [qty, setQty]           = useState("100");
-  const timer                   = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const search = useCallback((q: string) => {
-    if (timer.current) clearTimeout(timer.current);
-    if (q.trim().length < 2) { setResults([]); return; }
-    timer.current = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const res  = await fetch("/api/food/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q }) });
-        const json = await res.json() as { data: FoodSearchResult[] | null };
-        setResults(json.data ?? []);
-      } finally { setLoading(false); }
-    }, 300);
-  }, []);
-
-  if (selected) {
-    return (
-      <div className="space-y-4">
-        <div className="rounded-lg border p-3">
-          <p className="font-medium">{selected.name}</p>
-          <p className="text-xs text-muted-foreground">{Math.round(selected.calories_per_100g)} kcal / 100g</p>
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-sm font-medium">Amount (grams)</label>
-          <Input type="number" value={qty} onChange={(e) => setQty(e.target.value)} min={1} />
-          <p className="text-xs text-muted-foreground">
-            ≈ {Math.round((selected.calories_per_100g * parseFloat(qty || "0")) / 100)} kcal
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setSelected(null)} className="flex-1">Back</Button>
-          <Button className="flex-1" onClick={() => onSelectFood(selected, parseFloat(qty) || 100)}>
-            Add to meal
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-        <Input
-          className="pl-9"
-          placeholder="Search food (e.g. roti, chicken, banana)"
-          value={query}
-          onChange={(e) => { setQuery(e.target.value); search(e.target.value); }}
-          autoFocus
-        />
-      </div>
-
-      {loading && <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
-
-      <div className="space-y-1 max-h-[40vh] overflow-y-auto">
-        {results.map((food) => (
-          <button
-            key={food.id}
-            onClick={() => setSelected(food)}
-            className="w-full text-left rounded-lg border p-3 hover:bg-muted/50 transition-colors"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-medium truncate">{food.name}</p>
-                {food.brand && <p className="text-xs text-muted-foreground truncate">{food.brand}</p>}
-              </div>
-              <div className="text-right shrink-0">
-                <p className="text-sm font-semibold">{Math.round(food.calories_per_100g)}</p>
-                <p className="text-xs text-muted-foreground">kcal/100g</p>
-              </div>
-            </div>
-            <div className="mt-1 flex items-center gap-2">
-              <Badge variant="outline" className="text-xs py-0 h-4">
-                {food.source === "usda" ? "USDA" : food.source === "curated_indian" ? "India DB" : "My food"}
-              </Badge>
-              <span className="text-xs text-muted-foreground">
-                P {Math.round(food.protein_per_100g)}g · C {Math.round(food.carbs_per_100g)}g · F {Math.round(food.fat_per_100g)}g
-              </span>
-            </div>
-          </button>
-        ))}
-        {!loading && query.length >= 2 && results.length === 0 && (
-          <p className="text-sm text-muted-foreground text-center py-4">No results for "{query}"</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ─── Main modal ───────────────────────────────────────────────────────────────
 
 export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLogModalProps) {
@@ -141,8 +37,6 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
   const [analysis, setAnalysis]       = useState<FoodAnalysisResponse | null>(null);
   const [analysisInputType, setAnalysisInputType] = useState<"image" | "text">("text");
   const [analysisId, setAnalysisId]   = useState<string>("");
-  // Stable per-review-session key: same UUID is reused if the user retries the
-  // same confirm action after a network failure, preventing duplicate items.
   const [submitKey, setSubmitKey]     = useState<string>(() => crypto.randomUUID());
   const [portionWarnings, setPortionWarnings] = useState<Array<{ food_name: string; note: string; suggestedWeightGrams: number; weightIsEstimatedDefault: boolean }>>([]);
   const [isLogging, setIsLogging]     = useState(false);
@@ -242,26 +136,6 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
     } finally { setIsLogging(false); }
   };
 
-  const handleSearchSelect = async (food: FoodSearchResult, qty: number) => {
-    setIsLogging(true);
-    try {
-      const res = await fetch("/api/meals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          meal_type: mealType,
-          meal_date: date,
-          items: [{ food_item_id: food.id.startsWith("usda-") ? undefined : food.id, food_name: food.name, quantity_g: qty }],
-        }),
-      });
-      if (!res.ok) throw new Error("Failed to log meal");
-      onLogged();
-      handleClose();
-    } catch (err: unknown) {
-      setAnalyzeError(err instanceof Error ? err.message : "Failed to log meal");
-    } finally { setIsLogging(false); }
-  };
-
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) handleClose(); }}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
@@ -281,17 +155,11 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
             isLogging={isLogging}
           />
         ) : (
-          <Tabs defaultValue="search">
+          <Tabs defaultValue="text">
             <TabsList className="w-full">
-              <TabsTrigger value="search" className="flex-1 gap-1.5"><Search className="h-3.5 w-3.5" />Search</TabsTrigger>
               <TabsTrigger value="text" className="flex-1 gap-1.5"><Keyboard className="h-3.5 w-3.5" />Describe</TabsTrigger>
               <TabsTrigger value="photo" className="flex-1 gap-1.5"><Camera className="h-3.5 w-3.5" />Photo</TabsTrigger>
             </TabsList>
-
-            {/* Search tab */}
-            <TabsContent value="search" className="mt-4">
-              <SearchTab onSelectFood={handleSearchSelect} />
-            </TabsContent>
 
             {/* Text description tab */}
             <TabsContent value="text" className="mt-4 space-y-3">
