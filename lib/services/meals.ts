@@ -99,7 +99,8 @@ export async function createMeal(
 
   // 2. Look up food items and calculate nutrition server-side
   const itemInserts = [];
-  for (const item of data.items) {
+  for (let idx = 0; idx < data.items.length; idx++) {
+    const item = data.items[idx]!;
     const bind = bindItem(item, bound);
     let nutrition: { calories_kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number; sugar_g: number; saturated_fat_g: number; sodium_mg: number };
     let foodItemId: string | null = item.food_item_id ?? null;
@@ -129,6 +130,12 @@ export async function createMeal(
       foodItemId = food_item_id;
     }
 
+    // Each item gets its own per-item key so the (user_id, submission_key)
+    // unique index does not conflict when multiple items share the same base key.
+    const itemKey = submissionKey
+      ? `${submissionKey}:${idx}`.slice(0, 64)
+      : null;
+
     itemInserts.push({
       meal_id:           meal.id,
       user_id:           userId,
@@ -137,22 +144,29 @@ export async function createMeal(
       quantity_g:        item.quantity_g,
       preparation_notes: bind.preparationNotes,
       ingredient_notes:  bind.ingredientNotes,
-      submission_key:    submissionKey,
+      submission_key:    itemKey,
       ...provenanceColumns(nutritionSource, bind.inputType, bind.analysisLogId),
       ...nutrition,
     });
   }
 
   if (itemInserts.length > 0) {
-    // onConflict('user_id,submission_key') + ignore makes a concurrent retried
-    // submission a no-op rather than a duplicate insert (H6).
+    // ON CONFLICT DO NOTHING lets a retried submission skip already-inserted
+    // items rather than failing the whole request (H6).
+    // Requires a non-partial unique index on (user_id, submission_key) — see
+    // migration 006.
     const { error: itemsError } = await supabase
       .from("meal_items")
       .upsert(itemInserts, {
         onConflict: submissionKey ? "user_id,submission_key" : undefined,
         ignoreDuplicates: !!submissionKey,
       });
-    if (itemsError) throw new Error(`Failed to create meal items: ${itemsError.message}`);
+
+    if (itemsError) {
+      // Roll back the empty meal container so we don't leave orphaned rows.
+      await supabase.from("meals").delete().eq("id", meal.id);
+      throw new Error(`Failed to create meal items: ${itemsError.message}`);
+    }
   }
 
   // 3. Return full meal with items (totals updated by DB trigger)
@@ -246,6 +260,7 @@ export async function addMealItem(
     /** Idempotency key for the diary weight-edit submission (H6). */
     submission_key?: string | null;
   },
+  bound: BoundAnalysis | null = null,
 ): Promise<void> {
   // Verify meal belongs to user
   const meal = await getMealById(supabase, userId, mealId);
@@ -256,8 +271,9 @@ export async function addMealItem(
   let nutritionSource: NutritionSource = "zero";
   // Image-authored preparation notes must not be re-applied as user-confirmed
   // addon quantities when an item is re-added (e.g. diary weight edit).
-  const prepSource = prepSourceFor(item.analysis_input_type);
-  const combinedNotes = combinedPreparationNotes(item.preparation_notes, item.ingredients_note);
+  const bindResult = bindItem(item, bound);
+  const prepSource = prepSourceFor(bindResult.inputType);
+  const combinedNotes = bindResult.combinedNotes;
 
   if (item.food_item_id) {
     const { data: food } = await supabase
@@ -286,10 +302,12 @@ export async function addMealItem(
     food_item_id:      resolvedFoodId,
     food_name:         item.food_name,
     quantity_g:        item.quantity_g,
-    preparation_notes: item.preparation_notes ?? null,
-    ingredient_notes:  item.ingredients_note ?? null,
+    preparation_notes: bindResult.preparationNotes,
+    ingredient_notes:  bindResult.ingredientNotes,
+    // addMealItem is called one item at a time so the caller-supplied
+    // submission_key is already per-item (no index suffix needed here).
     submission_key:    item.submission_key ?? null,
-    ...provenanceColumns(nutritionSource, item.analysis_input_type),
+    ...provenanceColumns(nutritionSource, bindResult.inputType, bindResult.analysisLogId),
     ...nutrition,
   });
 

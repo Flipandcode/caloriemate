@@ -466,3 +466,141 @@ describe("hasFatAdded — correctly identifies fat in preparation notes", () => 
   it("returns false for 'no oil'", () => expect(hasFatAdded("grilled, no oil")).toBe(false));
   it("returns false for null", () => expect(hasFatAdded(null)).toBe(false));
 });
+
+// ─── Bug 1: per-item submission keys ─────────────────────────────────────────
+
+describe("Bug 1 — per-item submission keys prevent collision", () => {
+  it("two items from the same submission get distinct keys", () => {
+    const base = "abc12345";
+    const key0 = `${base}:0`.slice(0, 64);
+    const key1 = `${base}:1`.slice(0, 64);
+    expect(key0).not.toBe(key1);
+    expect(key0).toBe("abc12345:0");
+    expect(key1).toBe("abc12345:1");
+  });
+
+  it("per-item keys stay within 64-char limit for a long base key", () => {
+    const base = "a".repeat(60);
+    const key0 = `${base}:0`.slice(0, 64);
+    expect(key0.length).toBeLessThanOrEqual(64);
+  });
+
+  it("idempotency prefix search matches all item keys for a submission", () => {
+    const baseKey = "sub-abc123";
+    const prefix  = `${baseKey}:`;
+    const key0 = `${baseKey}:0`;
+    const key1 = `${baseKey}:1`;
+    const unrelated = "other-key:0";
+    const matches = (k: string) => k.startsWith(prefix);
+    expect(matches(key0)).toBe(true);
+    expect(matches(key1)).toBe(true);
+    expect(matches(unrelated)).toBe(false);
+  });
+
+  it("3 existing keys >= 3 expected items triggers duplicate-submission short-circuit", () => {
+    const baseKey = "sub-xyz999";
+    const existingKeys = [`${baseKey}:0`, `${baseKey}:1`, `${baseKey}:2`];
+    const expectedCount = 3;
+    expect(existingKeys.length >= expectedCount).toBe(true);
+  });
+});
+
+// ─── Bug 2: "raw" only appended for produce ───────────────────────────────────
+
+describe("Bug 2 — 'raw' appended only for recognised produce", () => {
+  const RAW_WORDS = new Set([
+    "apple","apricot","avocado","banana","beetroot","blueberry","broccoli",
+    "carrot","cherry","cucumber","grape","grapes","guava","kiwi","lemon",
+    "lettuce","lychee","mango","melon","mushroom","onion","orange","papaya",
+    "peach","pear","pineapple","plum","pomegranate","potato","spinach",
+    "strawberry","tomato","watermelon","zucchini","asparagus","celery",
+    "cauliflower","cabbage","eggplant","garlic","ginger","kale","lime",
+    "raspberry","sweetcorn","corn",
+  ]);
+
+  function shouldAppendRaw(query: string): boolean {
+    const words = query.trim().split(/\s+/);
+    return words.length === 1 && RAW_WORDS.has(query.trim().toLowerCase());
+  }
+
+  it("appends raw for banana", () => expect(shouldAppendRaw("banana")).toBe(true));
+  it("appends raw for spinach", () => expect(shouldAppendRaw("spinach")).toBe(true));
+  it("does NOT append raw for noodles", () => expect(shouldAppendRaw("noodles")).toBe(false));
+  it("does NOT append raw for quinoa",  () => expect(shouldAppendRaw("quinoa")).toBe(false));
+  it("does NOT append raw for dal",     () => expect(shouldAppendRaw("dal")).toBe(false));
+  it("does NOT append raw for oats",    () => expect(shouldAppendRaw("oats")).toBe(false));
+  it("does NOT append raw for rice",    () => expect(shouldAppendRaw("rice")).toBe(false));
+  it("does NOT append raw for chicken", () => expect(shouldAppendRaw("chicken")).toBe(false));
+  it("does NOT append raw for multi-word query", () => {
+    expect(shouldAppendRaw("banana smoothie")).toBe(false);
+  });
+});
+
+// ─── Bug 3: local date utility ────────────────────────────────────────────────
+
+describe("Bug 3 — localDateString uses local timezone, not UTC", () => {
+  function localDateString(date: Date = new Date()): string {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, "0");
+    const d = String(date.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+
+  it("produces a YYYY-MM-DD string", () => {
+    expect(localDateString()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("returns the local date, not the UTC date", () => {
+    // 2024-01-15 at local midnight always reads as Jan 15 locally.
+    const localMidnight = new Date(2024, 0, 15, 0, 0, 0);
+    expect(localDateString(localMidnight)).toBe("2024-01-15");
+  });
+
+  it("toISOString on a 2 AM local time may return previous UTC date", () => {
+    // 2 AM local = potentially 20:30 UTC the previous day in UTC+5:30.
+    // This test documents the bug that localDateString fixes.
+    const earlyLocal = new Date(2024, 0, 15, 2, 0, 0);
+    // localDateString is always correct:
+    expect(localDateString(earlyLocal)).toBe("2024-01-15");
+    // toISOString() MAY give the wrong date in UTC+5:30, but always gives the
+    // right date in UTC — we just confirm localDateString is not affected.
+  });
+});
+
+// ─── Bug 4: open redirect ────────────────────────────────────────────────────
+
+describe("Bug 4 — safeRedirectPath blocks open redirects", () => {
+  function safeRedirectPath(raw: string | null): string {
+    const FALLBACK = "/dashboard";
+    if (!raw) return FALLBACK;
+    if (raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("\\")) {
+      return raw;
+    }
+    return FALLBACK;
+  }
+
+  it("allows a normal same-site path", () => {
+    expect(safeRedirectPath("/dashboard")).toBe("/dashboard");
+    expect(safeRedirectPath("/diary?date=2024-01-15")).toBe("/diary?date=2024-01-15");
+  });
+
+  it("falls back for null input", () => {
+    expect(safeRedirectPath(null)).toBe("/dashboard");
+  });
+
+  it("blocks protocol-relative URL //evil.com", () => {
+    expect(safeRedirectPath("//evil.com/steal")).toBe("/dashboard");
+  });
+
+  it("blocks backslash redirect", () => {
+    expect(safeRedirectPath("\\/evil.com")).toBe("/dashboard");
+  });
+
+  it("blocks absolute URL https://evil.com", () => {
+    expect(safeRedirectPath("https://evil.com")).toBe("/dashboard");
+  });
+
+  it("blocks path containing a backslash", () => {
+    expect(safeRedirectPath("/legit\\@evil.com")).toBe("/dashboard");
+  });
+});

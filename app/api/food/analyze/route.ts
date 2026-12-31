@@ -231,7 +231,7 @@ export async function POST(
     if (isModelError)      userMessage = "AI model unavailable. Please try again shortly.";
 
     return NextResponse.json(
-      { data: null, error: { message: userMessage, code: "AI_ERROR", detail: message } },
+      { data: null, error: { message: userMessage, code: "AI_ERROR" } },
       { status: 502 },
     );
   }

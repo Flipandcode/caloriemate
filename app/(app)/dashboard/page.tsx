@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/lib/services/dashboard";
 import { DashboardView } from "@/components/dashboard/dashboard-view";
+import { localDateString } from "@/lib/utils";
 
 export const metadata = { title: "Dashboard" };
 
@@ -13,7 +14,10 @@ async function DashboardContent() {
   if (!claims?.claims) redirect("/auth/login");
 
   const userId = claims.claims.sub as string;
-  const today  = new Date().toISOString().split("T")[0];
+  // localDateString uses the server's local clock. The DashboardView client
+  // component will immediately re-fetch with the user's correct local date
+  // once it mounts, so any server/client timezone mismatch is transient.
+  const today  = localDateString();
   const data   = await getDashboardData(supabase, userId, today!);
 
   return <DashboardView initialData={data} initialDate={today!} />;

@@ -141,6 +141,9 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
   const [analysis, setAnalysis]       = useState<FoodAnalysisResponse | null>(null);
   const [analysisInputType, setAnalysisInputType] = useState<"image" | "text">("text");
   const [analysisId, setAnalysisId]   = useState<string>("");
+  // Stable per-review-session key: same UUID is reused if the user retries the
+  // same confirm action after a network failure, preventing duplicate items.
+  const [submitKey, setSubmitKey]     = useState<string>(() => crypto.randomUUID());
   const [portionWarnings, setPortionWarnings] = useState<Array<{ food_name: string; note: string; suggestedWeightGrams: number; weightIsEstimatedDefault: boolean }>>([]);
   const [isLogging, setIsLogging]     = useState(false);
   const fileRef                       = useRef<HTMLInputElement>(null);
@@ -149,6 +152,7 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
     setScreen("tabs"); setDescription(""); setImageFile(null); setImagePreview(null);
     setAnalyzing(false); setAnalyzeError(null); setAnalysis(null); setPortionWarnings([]);
     setAnalysisInputType("text"); setAnalysisId("");
+    setSubmitKey(crypto.randomUUID()); // fresh key for the next submission
   };
 
   const handleClose = () => { reset(); onClose(); };
@@ -204,7 +208,6 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
 
   const handleConfirmAi = async (items: Array<AiFoodItem & { _key: string }>) => {
     setIsLogging(true);
-    const submitKey = crypto.randomUUID();
     try {
       const res = await fetch("/api/meals", {
         method: "POST",

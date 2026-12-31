@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight, CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDashboardDate } from "@/lib/services/dashboard";
+import { localDateString } from "@/lib/utils";
 
 interface DateNavigatorProps {
   date: string;      // YYYY-MM-DD
@@ -10,13 +11,14 @@ interface DateNavigatorProps {
 }
 
 function offsetDate(dateStr: string, days: number): string {
+  // Parse in local time (append T00:00:00 so the browser doesn't treat it as UTC).
   const d = new Date(dateStr + "T00:00:00");
   d.setDate(d.getDate() + days);
-  return d.toISOString().split("T")[0];
+  return localDateString(d);
 }
 
 export function DateNavigator({ date, onDateChange }: DateNavigatorProps) {
-  const today    = new Date().toISOString().split("T")[0];
+  const today    = localDateString();
   const isToday  = date === today;
   const isFuture = date > today;
 

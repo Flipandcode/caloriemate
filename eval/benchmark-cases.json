@@ -82,13 +82,13 @@
       ],
       "reference": {
         "serving_weight_g": 90,
-        "calories_kcal": 253,
+        "calories_kcal": 252.9,
         "protein_g": 7.0,
         "carbs_g": 42.3,
         "fat_g": 7.2,
         "source": "recipe_calculated",
         "reference_quality": "recipe_calculated",
-        "notes": "Recipe-calc: wheat flour 70g (IFCT roti) + ghee 5g (USDA). Paratha includes ghee in preparation."
+        "notes": "Recipe-calc: wheat flour 70g (IFCT roti) + ghee 5g (USDA). Paratha includes ghee in preparation. 281 kcal/100g × 90g = 252.9 kcal."
       }
     },
     {

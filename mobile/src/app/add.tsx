@@ -61,6 +61,11 @@ export default function AddFood() {
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [result, setResult] = useState<Analysis["analysis"] | null>(null);
   const [analysisId, setAnalysisId] = useState<string | undefined>(undefined);
+  // Stable per-review-session key — reused on retry so the server's idempotency
+  // guard recognises duplicate submissions and skips already-inserted items.
+  const [submitKey, setSubmitKey] = useState<string>(() =>
+    `mob-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`.slice(0, 40),
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(text.trim()), 350);
@@ -169,8 +174,12 @@ export default function AddFood() {
             preparation_notes: d.prep.trim() || null,
             ingredients_note: d.ingredients.trim() || null,
             analysis_input_type: d.inputType,
-          })), `confirm-${analysisId ?? "manual"}-${meal}-${date}-${Date.now()}`.slice(0, 64), analysisId)} />
-        <Button title="Discard" variant="ghost" onPress={() => { setDrafts(null); setResult(null); }} />
+          })), submitKey, analysisId)} />
+        <Button title="Discard" variant="ghost" onPress={() => {
+          setDrafts(null); setResult(null);
+          // Fresh key so the next session is independent.
+          setSubmitKey(`mob-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`.slice(0, 40));
+        }} />
       </Screen>
     );
   }

@@ -50,24 +50,44 @@ export async function POST(request: Request): Promise<NextResponse<ApiResponse<M
   }
 
   try {
-    // ── Idempotency guard (H6): a retried submission with the same
-    // idempotency_key returns the already-logged meal instead of duplicating items.
+    // ── Idempotency guard (H6): a retried submission returns early only when
+    // ALL items are already present (every per-item key exists).
+    // If some items are missing (partial failure on first attempt) we fall
+    // through and add only the missing ones.
     if (parsed.data.idempotency_key) {
-      const { data: prior } = await supabase
+      const baseKey = parsed.data.idempotency_key;
+      const expectedCount = parsed.data.items.length;
+      const { data: existing } = await supabase
         .from("meal_items")
-        .select("meal_id")
+        .select("meal_id, submission_key")
         .eq("user_id", userId)
-        .eq("submission_key", parsed.data.idempotency_key)
-        .limit(1)
-        .maybeSingle();
-      if (prior?.meal_id) {
-        const meal = await getMealById(supabase, userId, prior.meal_id);
+        .like("submission_key", `${baseKey}:%`)
+        .limit(expectedCount + 1);
+
+      if (existing && existing.length >= expectedCount) {
+        // All items already inserted — return the meal.
+        const mealId = existing[0]!.meal_id as string;
+        const meal = await getMealById(supabase, userId, mealId);
         log.info("meal_duplicate_submission_ignored", {
           user_id: userId,
-          meal_id: prior.meal_id,
+          meal_id: mealId,
           items: parsed.data.items.length,
         });
         return NextResponse.json({ data: meal!, error: null });
+      }
+
+      // Partial — record which indexes are already saved so we skip them.
+      const doneIndexes = new Set(
+        (existing ?? [])
+          .map((r: { submission_key: string | null; meal_id: string }) => {
+            const parts = r.submission_key?.split(":");
+            return parts ? parseInt(parts[parts.length - 1] ?? "-1", 10) : -1;
+          })
+          .filter((i: number) => i >= 0),
+      );
+
+      if (doneIndexes.size > 0) {
+        log.info("meal_partial_retry", { user_id: userId, done: doneIndexes.size, total: expectedCount });
       }
     }
 
@@ -118,12 +138,17 @@ export async function POST(request: Request): Promise<NextResponse<ApiResponse<M
       .maybeSingle();
 
     if (existingMeal) {
-      // Add all items to the existing meal
-      for (const item of parsed.data.items) {
+      // Add all items to the existing meal, passing bound so provenance
+      // classification is consistent with a fresh createMeal call.
+      for (let idx = 0; idx < parsed.data.items.length; idx++) {
+        const item = parsed.data.items[idx]!;
+        const itemKey = parsed.data.idempotency_key
+          ? `${parsed.data.idempotency_key}:${idx}`.slice(0, 64)
+          : null;
         await addMealItem(supabase, userId, existingMeal.id, {
           ...item,
-          submission_key: parsed.data.idempotency_key ?? null,
-        });
+          submission_key: itemKey,
+        }, bound);
       }
       const meal = await getMealById(supabase, userId, existingMeal.id);
       return NextResponse.json({ data: meal!, error: null });

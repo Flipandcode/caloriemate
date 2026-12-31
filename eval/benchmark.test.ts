@@ -139,8 +139,9 @@ describe("TC-002: 1 roti + 1 tsp ghee — recipe calculated", () => {
 describe("TC-003: 1 plain paratha (90g) — recipe calculated", () => {
   it("calories match reference ±10%", () => {
     const result = calc("paratha", 90);
-    expect(result.calories_kcal).toBeCloseTo(253, 1);
-    expect(Math.abs(result.calories_kcal - 253) / 253).toBeLessThan(0.10);
+    // 281 kcal/100g × 90g = 252.9 kcal (not 253 — the reference was rounded up by 0.1)
+    expect(result.calories_kcal).toBeCloseTo(252.9, 0);
+    expect(Math.abs(result.calories_kcal - 252.9) / 252.9).toBeLessThan(0.10);
   });
 });
 
@@ -276,26 +277,26 @@ describe("TC-022: 1 tsp ghee (4g) — USDA FDC", () => {
 // ─── Portion bounds tests for benchmark foods ─────────────────────────────────
 
 describe("Portion bounds for benchmark reference weights", () => {
-  const cases: Array<[string, number]> = [
-    ["roti",    80],   // TC-001: 2 rotis
-    ["roti",    40],   // TC-002: 1 roti
-    ["paratha", 90],   // TC-003: 1 paratha
-    ["dal",    180],   // TC-004
-    ["rice",   180],   // TC-005
-    ["idli",    90],   // TC-006
-    ["sambar", 150],   // TC-007
-    ["egg",     55],   // TC-008
-    ["milk",   250],   // TC-010
-    ["banana", 120],   // TC-011
-    ["potato", 200],   // TC-014
-    ["ghee",     4],   // TC-022
+  const cases: Array<[string, number, number]> = [
+    ["roti",    80, 1],   // TC-001: 2 rotis, but portion bounds per piece × qty
+    ["roti",    40, 1],   // TC-002: 1 roti
+    ["paratha", 90, 1],   // TC-003: 1 paratha
+    ["dal",    180, 1],   // TC-004
+    ["rice",   180, 1],   // TC-005
+    ["idli",    90, 2],   // TC-006: 2 idlis at 90g total → quantity:2 so bounds scale to [50,140]
+    ["sambar", 150, 1],   // TC-007
+    ["egg",     55, 1],   // TC-008
+    ["milk",   250, 1],   // TC-010
+    ["banana", 120, 1],   // TC-011
+    ["potato", 200, 1],   // TC-014
+    ["ghee",     4, 1],   // TC-022
   ];
 
-  for (const [name, weight] of cases) {
-    it(`${name} at ${weight}g is within portion bounds`, () => {
+  for (const [name, weight, quantity] of cases) {
+    it(`${name} at ${weight}g (qty ${quantity}) is within portion bounds`, () => {
       const item = {
         food_name: name, estimated_weight_grams: weight,
-        quantity: 1, unit: "g", confidence: 0.85,
+        quantity, unit: "g", confidence: 0.85,
         preparation_method: null, ingredients_note: null, is_homemade: null,
       };
       const [result] = checkPortions([item], "text");

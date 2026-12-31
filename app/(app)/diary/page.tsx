@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/lib/services/dashboard";
 import { DiaryView } from "@/components/diary/diary-view";
+import { localDateString } from "@/lib/utils";
 
 export const metadata = { title: "Food Diary" };
 
@@ -12,7 +13,7 @@ async function DiaryContent() {
   if (!claims?.claims) redirect("/auth/login");
 
   const userId = claims.claims.sub as string;
-  const today  = new Date().toISOString().split("T")[0];
+  const today  = localDateString();
   const data   = await getDashboardData(supabase, userId, today!);
 
   return <DiaryView initialData={data} initialDate={today!} />;

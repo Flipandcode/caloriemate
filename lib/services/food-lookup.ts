@@ -312,16 +312,33 @@ async function fetchFromUSDA(
 
     // Live USDA fetch
     // Enrich the query with cooking method from prep notes (e.g. "potato boiled")
-    // Single-word whole foods without a cooking method → append "raw" to avoid processed products
-    // Beverages and branded drinks → search as-is
+    // Raw produce → append "raw" to steer USDA away from processed products.
+    // Everything else (grains, legumes, prepared foods, beverages) → search as-is.
     const BEVERAGE_HINTS = ["coke","cola","pepsi","juice","water","beer","wine","tea","coffee","drink","soda","sprite","fanta","energy","monster","redbull","lemonade","7up","dew"];
     const isBeverage = BEVERAGE_HINTS.some((h) => query.toLowerCase().includes(h));
     const words = query.trim().split(/\s+/);
     const enriched = buildUsdaQuery(query, prepNotes);
-    // Only append "raw" for single bare-word non-beverage foods with no cooking context
+
+    // Only append "raw" for single-word whole fruits and vegetables where USDA
+    // has a meaningful "raw" variant. Grains (oats, rice, quinoa, noodles),
+    // legumes (dal, lentil), and prepared foods do not benefit from "raw".
+    const RAW_WORDS = new Set([
+      "apple","apricot","avocado","banana","beetroot","blueberry","broccoli",
+      "carrot","cherry","cucumber","grape","grapes","guava","kiwi","lemon",
+      "lettuce","lychee","mango","melon","mushroom","onion","orange","papaya",
+      "peach","pear","pineapple","plum","pomegranate","potato","spinach",
+      "strawberry","tomato","watermelon","zucchini","asparagus","celery",
+      "cauliflower","cabbage","eggplant","garlic","ginger","kale","lime",
+      "raspberry","sweetcorn","corn",
+    ]);
+    const shouldAppendRaw = !isBeverage
+      && words.length === 1
+      && enriched === query        // no cooking keyword was already appended
+      && RAW_WORDS.has(query.trim().toLowerCase());
+
     const searchQuery = enriched !== query
       ? enriched
-      : (!isBeverage && words.length === 1) ? `${query} raw` : query;
+      : shouldAppendRaw ? `${query} raw` : query;
 
     const url = new URL("https://api.nal.usda.gov/fdc/v1/foods/search");
     url.searchParams.set("api_key", apiKey);

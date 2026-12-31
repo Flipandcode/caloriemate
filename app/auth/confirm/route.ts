@@ -3,13 +3,32 @@ import { type EmailOtpType } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { type NextRequest } from "next/server";
 
+/**
+ * Validate a post-auth redirect path.
+ * Only same-site paths are allowed: must start with a single "/" and must not
+ * contain backslashes (which some browsers treat as path separators, enabling
+ * redirect to //evil.com or \/evil.com).
+ */
+function safeRedirectPath(raw: string | null): string {
+  const FALLBACK = "/dashboard";
+  if (!raw) return FALLBACK;
+  // Must begin with exactly one "/" (not "//" which becomes a protocol-relative URL)
+  // and contain no backslashes.
+  if (raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("\\")) {
+    return raw;
+  }
+  return FALLBACK;
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
 
   const token_hash = searchParams.get("token_hash");
   const type       = searchParams.get("type") as EmailOtpType | null;
   const code       = searchParams.get("code");
-  const next       = searchParams.get("next") ?? searchParams.get("redirect_to") ?? "/dashboard";
+  const next       = safeRedirectPath(
+    searchParams.get("next") ?? searchParams.get("redirect_to"),
+  );
 
   const supabase = await createClient();
 

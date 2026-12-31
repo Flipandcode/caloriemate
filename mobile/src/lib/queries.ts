@@ -107,7 +107,7 @@ export function useChangeItem() {
             food_name: item.food_name,
             quantity_g,
             preparation_notes: item.preparation_notes,
-            ingredient_notes: item.ingredient_notes ?? null,
+            ingredients_note: item.ingredient_notes ?? null,
             // Forward the stored provenance so image-authored preparation notes
             // are not re-applied as user-confirmed addon calories.
             analysis_input_type: item.analysis_input_type ?? undefined,
