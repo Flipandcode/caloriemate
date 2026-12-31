@@ -21,6 +21,9 @@ const config: ExpoConfig = {
   android: {
     package: BUNDLE_ID,
     adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", backgroundColor: "#15803d" },
+    permissions: [
+      "android.permission.health.READ_STEPS",
+    ],
   },
   extra: {
     eas: { projectId: "cbd8135d-aed1-4c4f-98e9-c75d9f4d1759" },
@@ -30,6 +33,14 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-secure-store",
     "expo-web-browser",
+    "expo-sensors",
+    "react-native-health-connect",
+    [
+      "expo-build-properties",
+      {
+        android: { minSdkVersion: 26 },
+      },
+    ],
     ["expo-splash-screen", { image: "./assets/adaptive-icon.png", backgroundColor: "#15803d", imageWidth: 200 }],
     [
       "expo-image-picker",

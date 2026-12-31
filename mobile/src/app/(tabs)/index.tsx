@@ -2,7 +2,9 @@ import { router, useFocusEffect } from "expo-router";
 import { Camera, Plus, Search } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Summary } from "@/components";
-import { useDashboard, useProfile, useWater } from "@/lib/queries";
+import { StepCard } from "@/components/step-card";
+import { useAccount, useDashboard, useProfile, useWater } from "@/lib/queries";
+import { useSteps } from "@/lib/steps";
 import type { MealType } from "@/lib/types";
 import { localDate, MEAL_LABELS, MEAL_TYPES, mealForNow } from "@/lib/util";
 import { Bar, Button, Card, Failed, Grow, IconButton, Loading, Row, Screen, T, useColors } from "@/ui";
@@ -13,8 +15,10 @@ export default function Home() {
   // Roll over to the new day if the app stayed open past midnight.
   useFocusEffect(useCallback(() => setDate(localDate()), []));
   const profile = useProfile();
+  const account = useAccount();
   const day = useDashboard(date);
   const water = useWater(date);
+  const steps = useSteps();
   const add = (meal: MealType, tab = "search", locked = false) => router.push({ pathname: "/add", params: { meal, date, tab, locked: locked ? "1" : "0" } });
 
   return (
@@ -61,6 +65,7 @@ export default function Home() {
               </Row>
             ) : null}
           </Card>
+          <StepCard steps={steps} profile={profile.data} goal={account.data?.goal ?? null} />
           <T muted size={12} center>Calorie and nutrition values are estimates, not medical advice.</T>
         </>
       ) : null}
