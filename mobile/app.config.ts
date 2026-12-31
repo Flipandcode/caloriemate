@@ -36,7 +36,15 @@ const config: ExpoConfig = {
       {
         cameraPermission: "CalorieMate uses the camera to photograph your food for analysis.",
         photosPermission: "CalorieMate reads the photo you choose so it can analyse your food.",
-        microphonePermission: false,
+        // microphonePermission must be omitted (not false) so the OS can grant
+        // microphone access for speech recognition without blocking camera use.
+      },
+    ],
+    [
+      "expo-speech-recognition",
+      {
+        microphonePermission: "CalorieMate uses the microphone to let you describe your meals by voice.",
+        speechRecognitionPermission: "CalorieMate uses speech recognition to convert your voice into a meal description.",
       },
     ],
     ...(apple ? ["expo-apple-authentication"] : []),

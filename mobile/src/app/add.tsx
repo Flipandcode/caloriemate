@@ -1,10 +1,11 @@
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
-import { Trash2 } from "lucide-react-native";
-import { useState } from "react";
+import { Mic, MicOff, Trash2 } from "lucide-react-native";
+import { useCallback, useState } from "react";
 import { Alert, Image, Linking } from "react-native";
 import { useAnalyze, useLogMeal } from "@/lib/queries";
+import { useSpeechInput } from "@/lib/speech";
 import type { Analysis, MealType, NewItem } from "@/lib/types";
 import { localDate, MEAL_LABELS, MEAL_TYPES, mealForNow, toNumber } from "@/lib/util";
 import { Button, Card, Chips, Field, Grow, IconButton, Notice, Row, Screen, T, useColors } from "@/ui";
@@ -62,6 +63,14 @@ export default function AddFood() {
   const analyze = useAnalyze();
   const log = useLogMeal();
 
+  const handleTranscript = useCallback((chunk: string) => {
+    setDescription((prev) => {
+      const joined = prev ? `${prev} ${chunk}` : chunk;
+      return joined.slice(0, 1000);
+    });
+  }, []);
+  const speech = useSpeechInput({ onTranscript: handleTranscript, maxLength: 1000 });
+
   const save = (items: NewItem[]) =>
     log.mutate(
       { meal_type: meal, meal_date: date, items },
@@ -82,7 +91,6 @@ export default function AddFood() {
         setDrafts(toDrafts(data, inputType));
       },
     });
-
   const pick = async (camera: boolean) => {
     try {
       if (camera) {
@@ -150,7 +158,7 @@ export default function AddFood() {
           </Card>
         ))}
         <Button title="Add another item" variant="outline"
-          onPress={() => setDrafts([...drafts, { key: `new-${Date.now()}`, name: "", grams: "100", prep: "", ingredients: "", confidence: 1 }])} />
+          onPress={() => setDrafts([...drafts, { key: `new-${Date.now()}`, name: "", grams: "100", prep: "", ingredients: "", confidence: 1, inputType: "text" }])} />
         {mealChips}
         <Button title={`Confirm and save ${drafts.length} item${drafts.length === 1 ? "" : "s"}`} disabled={!valid} loading={log.isPending}
           onPress={() => save(drafts.map((d) => ({
@@ -161,6 +169,7 @@ export default function AddFood() {
             analysis_input_type: d.inputType,
           })))} />
         <Button title="Discard" variant="ghost" onPress={() => {
+          speech.stop();
           setDrafts(null); setResult(null);
         }} />
       </Screen>
@@ -173,14 +182,35 @@ export default function AddFood() {
       <Chips
         options={[{ value: "describe", label: "Describe" }, { value: "photo", label: "Photo" }]}
         selected={[tab]}
-        onPress={(t) => { setTab(t); analyze.reset(); }}
+        onPress={(t) => { speech.stop(); setTab(t); analyze.reset(); }}
       />
 
       {tab === "describe" ? (
         <>
-          <Field multiline value={description} onChangeText={setDescription} maxLength={1000} placeholder="e.g. 2 rotis, 1 bowl dal, 150g paneer bhurji" />
-          <Button title="Analyse with AI" loading={analyze.isPending} disabled={description.trim().length < 3}
-            onPress={() => run({ type: "text", description: description.trim() }, "text")} />
+          <Field
+            multiline
+            value={speech.state === "listening" ? `${description}${speech.interimText ? ` ${speech.interimText}` : ""}` : description}
+            onChangeText={setDescription}
+            maxLength={1000}
+            placeholder="e.g. 2 rotis, 1 bowl dal, 150g paneer bhurji"
+          />
+          <Button
+            title={speech.state === "listening" ? "Stop listening" : "Speak your meal"}
+            variant={speech.state === "listening" ? "danger" : "outline"}
+            icon={speech.state === "listening"
+              ? <MicOff size={18} color={c.danger} />
+              : <Mic size={18} color={c.primary} />}
+            onPress={speech.toggle}
+            disabled={analyze.isPending}
+          />
+          {speech.error ? <Notice>{speech.error}</Notice> : null}
+          <T muted size={11}>Your browser or phone&apos;s speech service may process audio online.</T>
+          <Button
+            title="Analyse with AI"
+            loading={analyze.isPending}
+            disabled={description.trim().length < 3}
+            onPress={() => { speech.stop(); run({ type: "text", description: description.trim() }, "text"); }}
+          />
         </>
       ) : null}
 
