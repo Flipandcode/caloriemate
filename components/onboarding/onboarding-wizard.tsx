@@ -64,6 +64,100 @@ interface StepProps {
   onChange: (updates: Partial<OnboardingData>) => void;
 }
 
+// ── DOB picker helpers ────────────────────────────────────────────────────────
+
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+function daysInMonth(month: number, year: number): number {
+  return new Date(year, month, 0).getDate();
+}
+
+function parseDob(value: string): { year: string; month: string; day: string } {
+  const [y = "", m = "", d = ""] = (value ?? "").split("-");
+  return { year: y, month: m.replace(/^0/, ""), day: d.replace(/^0/, "") };
+}
+
+function formatDob(year: string, month: string, day: string): string | undefined {
+  if (!year || !month || !day) return undefined;
+  return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+}
+
+function DobPicker({ value, onChange, error }: {
+  value: string | undefined;
+  onChange: (val: string | undefined) => void;
+  error?: string;
+}) {
+  const currentYear = new Date().getFullYear();
+  const { year, month, day } = parseDob(value ?? "");
+
+  const years = Array.from({ length: 100 }, (_, i) => String(currentYear - i));
+  const months = MONTHS.map((m, i) => ({ label: m, value: String(i + 1) }));
+  const maxDay = year && month ? daysInMonth(Number(month), Number(year)) : 31;
+  const days = Array.from({ length: maxDay }, (_, i) => String(i + 1));
+
+  const update = (nextYear: string, nextMonth: string, nextDay: string) => {
+    // Clamp day if the month/year change makes it invalid.
+    const max = nextYear && nextMonth ? daysInMonth(Number(nextMonth), Number(nextYear)) : 31;
+    const clampedDay = nextDay && Number(nextDay) > max ? String(max) : nextDay;
+    onChange(formatDob(nextYear, nextMonth, clampedDay));
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <Label>
+        Date of birth{" "}
+        <span className="text-muted-foreground font-normal">(optional)</span>
+      </Label>
+      <div className="grid grid-cols-3 gap-2">
+        {/* Day */}
+        <Select value={day} onValueChange={(v) => update(year, month, v)}>
+          <SelectTrigger aria-label="Day" aria-invalid={!!error}>
+            <SelectValue placeholder="Day" />
+          </SelectTrigger>
+          <SelectContent className="max-h-60 overflow-y-auto">
+            {days.map((d) => (
+              <SelectItem key={d} value={d}>{d}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {/* Month */}
+        <Select value={month} onValueChange={(v) => update(year, v, day)}>
+          <SelectTrigger aria-label="Month" aria-invalid={!!error}>
+            <SelectValue placeholder="Month" />
+          </SelectTrigger>
+          <SelectContent className="max-h-60 overflow-y-auto">
+            {months.map(({ label, value: v }) => (
+              <SelectItem key={v} value={v}>{label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {/* Year */}
+        <Select value={year} onValueChange={(v) => update(v, month, day)}>
+          <SelectTrigger aria-label="Year" aria-invalid={!!error}>
+            <SelectValue placeholder="Year" />
+          </SelectTrigger>
+          <SelectContent className="max-h-60 overflow-y-auto">
+            {years.map((y) => (
+              <SelectItem key={y} value={y}>{y}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      <p className="text-xs text-muted-foreground">
+        Used for more accurate calorie calculations.
+      </p>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
 function Step1BasicInfo({ data, errors, onChange }: StepProps) {
   return (
     <div className="space-y-5">
@@ -86,25 +180,11 @@ function Step1BasicInfo({ data, errors, onChange }: StepProps) {
         {errors.first_name && <p className="text-xs text-destructive">{errors.first_name}</p>}
       </div>
 
-      <div className="space-y-1.5">
-        <Label htmlFor="date_of_birth">
-          Date of birth{" "}
-          <span className="text-muted-foreground font-normal">(optional)</span>
-        </Label>
-        <Input
-          id="date_of_birth"
-          type="date"
-          value={data.date_of_birth ?? ""}
-          onChange={(e) => onChange({ date_of_birth: e.target.value || undefined })}
-          aria-invalid={!!errors.date_of_birth}
-        />
-        {errors.date_of_birth && (
-          <p className="text-xs text-destructive">{errors.date_of_birth}</p>
-        )}
-        <p className="text-xs text-muted-foreground">
-          Used for more accurate calorie calculations.
-        </p>
-      </div>
+      <DobPicker
+        value={data.date_of_birth}
+        onChange={(val) => onChange({ date_of_birth: val })}
+        error={errors.date_of_birth}
+      />
 
       <div className="space-y-2">
         <Label>

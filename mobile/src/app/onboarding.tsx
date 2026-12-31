@@ -1,8 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { Platform, Pressable, View } from "react-native";
 import { Input } from "@/forms";
 import { api } from "@/lib/api";
 import { signOut } from "@/lib/auth";
@@ -11,7 +13,77 @@ import { useAccount, useProfile } from "@/lib/queries";
 import { onboardingSchema } from "@/lib/schemas";
 import type { ActivityLevel, FitnessGoal, Goal, Profile, Sex, UnitSystem } from "@/lib/types";
 import { kgToLb, lbToKg, toNumber } from "@/lib/util";
-import { Button, Chips, Failed, Grow, Loading, Row, Screen, T } from "@/ui";
+import { Button, Chips, Failed, Grow, Loading, Row, Screen, T, useColors } from "@/ui";
+
+// ── DOB picker ────────────────────────────────────────────────────────────────
+
+function DobField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const c = useColors();
+  const [show, setShow] = useState(false);
+
+  // Parse the stored YYYY-MM-DD string to a Date (or today as default).
+  const parsed = value ? new Date(value) : null;
+  const displayDate = parsed && !isNaN(parsed.getTime()) ? parsed : null;
+
+  const handleChange = (_: DateTimePickerEvent, selected?: Date) => {
+    // On Android the picker dismisses itself; on iOS we dismiss via a button.
+    if (Platform.OS === "android") setShow(false);
+    if (!selected) return;
+    // Store as YYYY-MM-DD local date (not UTC).
+    const y = selected.getFullYear();
+    const m = String(selected.getMonth() + 1).padStart(2, "0");
+    const d = String(selected.getDate()).padStart(2, "0");
+    onChange(`${y}-${m}-${d}`);
+  };
+
+  const label = displayDate
+    ? displayDate.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
+    : "Tap to select";
+
+  const maxDate = new Date();
+  maxDate.setFullYear(maxDate.getFullYear() - 5);
+  const minDate = new Date();
+  minDate.setFullYear(minDate.getFullYear() - 120);
+
+  return (
+    <View style={{ gap: 4 }}>
+      <T size={13} bold>Date of birth (optional)</T>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Select date of birth"
+        onPress={() => setShow(true)}
+        style={{
+          borderWidth: 1,
+          borderRadius: 10,
+          borderColor: c.border,
+          backgroundColor: c.card,
+          minHeight: 46,
+          paddingHorizontal: 12,
+          justifyContent: "center",
+        }}
+      >
+        <T color={displayDate ? c.text : c.muted}>{label}</T>
+      </Pressable>
+
+      {show && (
+        <DateTimePicker
+          mode="date"
+          display={Platform.OS === "ios" ? "spinner" : "spinner"}
+          value={displayDate ?? new Date(2000, 0, 1)}
+          maximumDate={maxDate}
+          minimumDate={minDate}
+          onChange={handleChange}
+        />
+      )}
+      {/* iOS: show a Done button to dismiss the inline spinner */}
+      {show && Platform.OS === "ios" && (
+        <Button title="Done" variant="outline" onPress={() => setShow(false)} />
+      )}
+    </View>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 function Wizard({ profile, goal }: { profile: Profile; goal: FitnessGoal | null }) {
   const client = useQueryClient();
@@ -102,7 +174,7 @@ function Wizard({ profile, goal }: { profile: Profile; goal: FitnessGoal | null 
         <>
           <T size={24} bold>Let's get to know you</T>
           <Input control={control} name="first_name" label="First name" />
-          <Input control={control} name="date_of_birth" label="Date of birth (optional)" placeholder="YYYY-MM-DD" />
+          <DobField value={getValues("date_of_birth")} onChange={(v) => setValue("date_of_birth", v)} />
           <T bold>Biological sex (optional, for calorie estimates)</T>
           <Chips options={[{ value: "male", label: "Male" }, { value: "female", label: "Female" }, { value: "skip", label: "Prefer not to say" }]} selected={[sex]} onPress={setSex} />
           <T bold>Units</T>
