@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useRef } from "react";
-import { Camera, Keyboard, X, Upload, Loader2, AlertCircle } from "lucide-react";
+import { useState, useRef, useCallback } from "react";
+import { Camera, Keyboard, Mic, MicOff, X, Upload, Loader2, AlertCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { AiReview } from "@/components/food/ai-review";
 import { fileToBase64, type AllowedMimeType } from "@/lib/services/image-upload";
 import type { FoodAnalysisResponse, AiFoodItem } from "@/lib/ai/schemas/food-analysis.schema";
 import type { MealType } from "@/types/database";
+import { useSpeechInput } from "@/hooks/use-speech-input";
 
 interface FoodLogModalProps {
   open: boolean;
@@ -42,7 +43,17 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
   const [isLogging, setIsLogging]     = useState(false);
   const fileRef                       = useRef<HTMLInputElement>(null);
 
+  // ── Speech input ─────────────────────────────────────────────────────────
+  const handleTranscript = useCallback((chunk: string) => {
+    setDescription((prev) => {
+      const joined = prev ? `${prev} ${chunk}` : chunk;
+      return joined.slice(0, 1000);
+    });
+  }, []);
+  const speech = useSpeechInput({ onTranscript: handleTranscript, maxLength: 1000 });
+
   const reset = () => {
+    speech.stop();
     setScreen("tabs"); setDescription(""); setImageFile(null); setImagePreview(null);
     setAnalyzing(false); setAnalyzeError(null); setAnalysis(null); setPortionWarnings([]);
     setAnalysisInputType("text"); setAnalysisId("");
@@ -81,6 +92,7 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
 
   const analyzeText = async () => {
     if (!description.trim()) return;
+    speech.stop();
     setAnalyzing(true); setAnalyzeError(null);
     try {
       const res = await fetch("/api/food/analyze", {
@@ -155,7 +167,7 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
             isLogging={isLogging}
           />
         ) : (
-          <Tabs defaultValue="text">
+          <Tabs defaultValue="text" onValueChange={() => speech.stop()}>
             <TabsList className="w-full">
               <TabsTrigger value="text" className="flex-1 gap-1.5"><Keyboard className="h-3.5 w-3.5" />Describe</TabsTrigger>
               <TabsTrigger value="photo" className="flex-1 gap-1.5"><Camera className="h-3.5 w-3.5" />Photo</TabsTrigger>
@@ -165,11 +177,38 @@ export function FoodLogModal({ open, onClose, mealType, date, onLogged }: FoodLo
             <TabsContent value="text" className="mt-4 space-y-3">
               <Textarea
                 placeholder="e.g. 2 rotis, 1 bowl dal, 150g paneer bhurji and cucumber salad"
-                value={description}
+                value={speech.state === "listening" ? `${description}${speech.interimText ? ` ${speech.interimText}` : ""}` : description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={4}
                 className="resize-none"
               />
+              {/* Mic button */}
+              {speech.supported && (
+                <div className="space-y-1">
+                  <Button
+                    type="button"
+                    variant={speech.state === "listening" ? "destructive" : "outline"}
+                    className="w-full gap-2"
+                    aria-label={speech.state === "listening" ? "Stop listening" : "Start voice input"}
+                    onClick={speech.toggle}
+                    disabled={analyzing}
+                  >
+                    {speech.state === "listening" ? (
+                      <><MicOff className="h-4 w-4" />Stop listening</>
+                    ) : (
+                      <><Mic className="h-4 w-4" />Speak your meal</>
+                    )}
+                  </Button>
+                  <p className="text-[11px] text-muted-foreground text-center">
+                    Your browser or phone&apos;s speech service may process audio online.
+                  </p>
+                </div>
+              )}
+              {speech.error && (
+                <div className="flex items-center gap-2 text-sm text-destructive">
+                  <AlertCircle className="h-4 w-4 shrink-0" />{speech.error}
+                </div>
+              )}
               {analyzeError && (
                 <div className="flex items-center gap-2 text-sm text-destructive">
                   <AlertCircle className="h-4 w-4 shrink-0" />{analyzeError}
